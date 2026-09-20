@@ -83,6 +83,21 @@ export function isPlaceholderMember(memberId) {
   return String(memberId).startsWith('invite-');
 }
 
+/** Server-written label for a hive slot after the bound user deletes their account. */
+export const DELETED_MEMBER_NAME = 'Deleted member';
+
+/**
+ * A slot that once had a user, then lost them on account deletion.
+ * Never re-bind these: the memberId is still the ledger key, so a new
+ * account on the same slot could withdraw the deleted member's pot.
+ * Accepts both memory-store (userId) and Postgres (user_id) rows.
+ */
+export function isRetiredSlot(member) {
+  if (!member) return false;
+  const userId = member.userId ?? member.user_id;
+  return !userId && member.name === DELETED_MEMBER_NAME;
+}
+
 /** Normalise a scanner candidate into a stored spot, or return `{ error }`. */
 export function spotFromCandidate(candidate, source, id) {
   if (!candidate || typeof candidate !== 'object' || typeof candidate.name !== 'string') {
