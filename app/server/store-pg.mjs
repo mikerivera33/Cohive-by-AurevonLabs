@@ -33,6 +33,7 @@ import {
   normalizeEmail,
   publicInvite,
   restaurantFromInput,
+  rememberProviderSub,
   sha256,
   spotFromCandidate,
   tripFromBody,
@@ -93,6 +94,8 @@ const userRow = (u) =>
     contact: u.contact,
     oauthVerified: u.oauth_verified,
     providerSub: u.provider_sub || null,
+    appleSub: u.apple_sub || null,
+    googleSub: u.google_sub || null,
     referralCode: u.referral_code || null,
     referredBy: u.referred_by || null,
     payHandle: u.pay_handle || null,
@@ -146,9 +149,9 @@ export async function createPgStore(seed, { url }) {
   }
   async function insertUser(c, u) {
     await c.query(
-      `INSERT INTO users (id, email, name, salt, hash, provider, contact, oauth_verified, referred_by, provider_sub)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [u.id, u.email, u.name, u.salt ?? null, u.hash ?? null, u.provider ?? null, u.contact ?? null, Boolean(u.oauthVerified), u.referredBy ?? null, u.providerSub ?? null]
+      `INSERT INTO users (id, email, name, salt, hash, provider, contact, oauth_verified, referred_by, provider_sub, apple_sub, google_sub)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [u.id, u.email, u.name, u.salt ?? null, u.hash ?? null, u.provider ?? null, u.contact ?? null, Boolean(u.oauthVerified), u.referredBy ?? null, u.providerSub ?? null, u.appleSub ?? null, u.googleSub ?? null]
     );
     return { ...u, createdAt: new Date().toISOString() };
   }
@@ -182,7 +185,16 @@ export async function createPgStore(seed, { url }) {
 
   async function userBySub(provider, sub, c = db) {
     if (!sub) return null;
-    const { rows } = await c.query('SELECT * FROM users WHERE provider = $1 AND provider_sub = $2 AND deleted_at IS NULL', [provider, sub]);
+    const p = provider === 'apple' ? 'apple' : 'google';
+    const { rows } = await c.query(
+      `SELECT * FROM users
+       WHERE deleted_at IS NULL AND (
+         (provider = $1 AND provider_sub = $2)
+         OR ($1 = 'apple' AND apple_sub = $2)
+         OR ($1 = 'google' AND google_sub = $2)
+       )`,
+      [p, sub]
+    );
     return userRow(rows[0]) || null;
   }
 
@@ -253,12 +265,21 @@ export async function createPgStore(seed, { url }) {
       if (!user) {
         const mail = norm || `${p}-${sha256(providerSub || newId()).slice(0, 16)}@cohive.local`;
         if (await userByEmail(mail, c)) return err('email_taken', 409);
-        user = await insertUser(c, { id: newId(), email: mail, name: display || (norm ? norm.split('@')[0] : 'You'), ...hashPassword(newToken()), provider: p, providerSub, oauthVerified: true });
+        user = await insertUser(c, rememberProviderSub({ id: newId(), email: mail, name: display || (norm ? norm.split('@')[0] : 'You'), ...hashPassword(newToken()), oauthVerified: true }, p, providerSub));
         created = true;
         await provisionStarter(c, user);
       } else {
         await claimUnverified(c, user);
-        await c.query('UPDATE users SET provider = $2, provider_sub = COALESCE($3, provider_sub) WHERE id = $1', [user.id, p, providerSub]);
+        rememberProviderSub(user, p, providerSub);
+        await c.query(
+          `UPDATE users SET
+             apple_sub = $2,
+             google_sub = $3,
+             provider = $4,
+             provider_sub = $5
+           WHERE id = $1`,
+          [user.id, user.appleSub ?? null, user.googleSub ?? null, user.provider ?? null, user.providerSub ?? null]
+        );
       }
       return { user: publicUser(user), token: await createSession(user.id, c), mode: 'oauth', created };
     });
@@ -326,6 +347,7 @@ export async function createPgStore(seed, { url }) {
       await c.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
       await c.query(
         `UPDATE users SET email = $2, name = 'Deleted member', salt = NULL, hash = NULL, provider = NULL,
+         provider_sub = NULL, apple_sub = NULL, google_sub = NULL,
          contact = NULL, oauth_verified = false, deleted_at = now() WHERE id = $1`,
         [userId, `deleted-${userId}@cohive.local`]
       );

@@ -37,6 +37,8 @@ import {
   normalizeEmail,
   publicInvite,
   restaurantFromInput,
+  rememberProviderSub,
+  matchesProviderSub,
   sha256,
   spotFromCandidate,
   tripFromBody,
@@ -271,7 +273,12 @@ export function createStore(seed = null, options = {}) {
 
   function userBySub(provider, sub) {
     if (!sub) return null;
-    for (const u of users.values()) if (u.provider === provider && u.providerSub === sub && !u.deletedAt) return u;
+    const seen = new Set();
+    for (const u of users.values()) {
+      if (!u?.id || seen.has(u.id)) continue;
+      seen.add(u.id);
+      if (matchesProviderSub(u, provider, sub)) return u;
+    }
     return null;
   }
 
@@ -344,13 +351,13 @@ export function createStore(seed = null, options = {}) {
     if (!user) {
       const mail = norm || `${p}-${sha256(providerSub || id()).slice(0, 16)}@cohive.local`;
       if (users.has(mail)) return err('email_taken', 409);
-      user = insertUser({ id: id(), email: mail, name: display || (norm ? norm.split('@')[0] : 'You'), ...hashPassword(newToken()), provider: p, providerSub, oauthVerified: true });
+      user = insertUser({ id: id(), email: mail, name: display || (norm ? norm.split('@')[0] : 'You'), ...hashPassword(newToken()), oauthVerified: true });
+      rememberProviderSub(user, p, providerSub);
       created = true;
       provisionStarter(user);
     } else {
       claimUnverified(user);
-      user.provider = p;
-      if (providerSub) user.providerSub = providerSub;
+      rememberProviderSub(user, p, providerSub);
     }
     schedulePersist();
     return { user: publicUser(user), token: createSession(user.id), mode: 'oauth', created };
@@ -405,7 +412,18 @@ export function createStore(seed = null, options = {}) {
     if (!user) return err('not_found', 404);
     for (const [token, s] of sessions) if (s.userId === userId) sessions.delete(token);
     users.delete(user.email);
-    Object.assign(user, { email: `deleted-${user.id}@cohive.local`, name: 'Deleted member', salt: null, hash: null, provider: null, contact: undefined, deletedAt: now() });
+    Object.assign(user, {
+      email: `deleted-${user.id}@cohive.local`,
+      name: 'Deleted member',
+      salt: null,
+      hash: null,
+      provider: null,
+      providerSub: null,
+      appleSub: null,
+      googleSub: null,
+      contact: undefined,
+      deletedAt: now(),
+    });
     users.set(user.email, user);
     for (const members of memberships.values()) {
       for (const m of members) {

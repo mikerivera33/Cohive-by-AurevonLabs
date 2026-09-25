@@ -290,6 +290,28 @@ console.log('\nidentity hardening');
     assert.equal(s2.oauthUpsert({ provider: 'google', sub: 'g-stable', email: 'new@x.io', verified: true }).user.id, first.user.id);
   });
 
+  await aok('linking Google to an Apple account keeps the Apple sub so a later email-less Apple sign-in reopens the same user', async () => {
+    const s2 = createStore(seed);
+    const apple1 = s2.oauthUpsert({ provider: 'apple', sub: 'ap-alice', email: 'alice@icloud.com', name: 'Alice', verified: true });
+    const google = s2.oauthUpsert({ provider: 'google', sub: 'gg-alice', email: 'alice@icloud.com', name: 'Alice G', verified: true });
+    assert.equal(google.user.id, apple1.user.id, 'same email merges onto the existing account');
+    assert.equal(google.created, false);
+    const apple2 = s2.oauthUpsert({ provider: 'apple', sub: 'ap-alice', email: '', verified: true });
+    assert.equal(apple2.user.id, apple1.user.id, 'Apple sub still finds the account after Google linked');
+    assert.equal(apple2.created, false, 'must not mint a second account');
+    const trips = s2.listTripsForUser(apple1.user.id);
+    assert.equal(s2.listTripsForUser(apple2.user.id).length, trips.length);
+  });
+
+  await aok('Apple after Google (email present, then omitted) stays on the original user', async () => {
+    const s2 = createStore(seed);
+    const google = s2.oauthUpsert({ provider: 'google', sub: 'gg-bob', email: 'bob@gmail.com', name: 'Bob', verified: true });
+    const apple1 = s2.oauthUpsert({ provider: 'apple', sub: 'ap-bob', email: 'bob@gmail.com', verified: true });
+    assert.equal(apple1.user.id, google.user.id);
+    const apple2 = s2.oauthUpsert({ provider: 'apple', sub: 'ap-bob', email: '', verified: true });
+    assert.equal(apple2.user.id, google.user.id);
+  });
+
   await aok('demo sign-in is refused in production unless COHIVE_ALLOW_DEMO=1', async () => {
     process.env.NODE_ENV = 'production';
     try {
