@@ -15,6 +15,9 @@ import { scanImport } from '../server/engine-bundle.mjs';
 import { resetRateLimits } from '../server/rateLimit.mjs';
 import { createDb } from '../server/db.mjs';
 
+// Exercises development paths (register/login, devLink): explicit opt-in.
+process.env.COHIVE_DEV = '1';
+
 const url = process.env.DATABASE_URL;
 if (!url) {
   console.log('verify:pg — skipped (DATABASE_URL not set)');

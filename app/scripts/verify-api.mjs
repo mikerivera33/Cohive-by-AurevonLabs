@@ -4,6 +4,9 @@
  */
 import assert from 'node:assert/strict';
 
+// The suite exercises development paths (register/login, devLink); they need an explicit opt-in.
+process.env.COHIVE_DEV = '1';
+
 import { createApi } from '../server/api.mjs';
 import { createStore } from '../server/store.mjs';
 import { seed } from '../server/seed.mjs';
@@ -902,6 +905,35 @@ console.log('\nentitlements — the server decides what is paid for (memory stor
     assert.equal((await call('POST', '/api/billing/demo-purchase', { tier: 'Gold' }, nia.data.token)).status, 400);
   });
   delete process.env.COHIVE_BILLING_SECRET;
+}
+
+{
+  // Fail closed: without an explicit COHIVE_DEV=1 (or with NODE_ENV=production) the
+  // unproven-email paths are gone, magic links never come back in the response, and
+  // demo purchases are refused.
+  const gated = createApi({ store: createStore(seed), scanImport });
+  const call = async (method, path, body) => {
+    const res = await gated.handle(new Request('http://test' + path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }));
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  for (const mode of [{ dev: undefined, node: undefined }, { dev: '1', node: 'production' }]) {
+    await aok(`dev-only auth is off (COHIVE_DEV=${mode.dev ?? 'unset'}, NODE_ENV=${mode.node ?? 'unset'})`, async () => {
+      const keep = { dev: process.env.COHIVE_DEV, node: process.env.NODE_ENV };
+      if (mode.dev === undefined) delete process.env.COHIVE_DEV; else process.env.COHIVE_DEV = mode.dev;
+      if (mode.node === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = mode.node;
+      resetRateLimits();
+      try {
+        assert.equal((await call('POST', '/api/auth/register', { email: 'squat@x.io', name: 'S', password: 'password1' })).status, 404);
+        assert.equal((await call('POST', '/api/auth/login', { email: 'squat@x.io', password: 'password1' })).status, 404);
+        const magic = await call('POST', '/api/auth/magic', { email: 'victim@x.io' });
+        assert.equal(magic.data.devLink, undefined, 'no devLink outside dev mode');
+      } finally {
+        if (keep.dev === undefined) delete process.env.COHIVE_DEV; else process.env.COHIVE_DEV = keep.dev;
+        if (keep.node === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = keep.node;
+        resetRateLimits();
+      }
+    });
+  }
 }
 
 console.log(`\nverify:api — ${passed} checks passed`);

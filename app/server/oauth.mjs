@@ -15,6 +15,7 @@
  *    COHIVE_ALLOW_DEMO=1.
  */
 import { createPrivateKey, createPublicKey, createSign, verify as cryptoVerify } from 'node:crypto';
+import { devMode } from './devMode.mjs';
 
 const APPLE_ISS = 'https://appleid.apple.com';
 const APPLE_JWKS_URL = 'https://appleid.apple.com/auth/keys';
@@ -56,7 +57,7 @@ export function oauthConfig() {
 
 /** Demo sign-in mints unproven sessions — never in production unless explicitly allowed. */
 export function demoAllowed() {
-  return process.env.NODE_ENV !== 'production' || process.env.COHIVE_ALLOW_DEMO === '1';
+  return devMode() || process.env.COHIVE_ALLOW_DEMO === '1';
 }
 
 export function providersPayload() {
