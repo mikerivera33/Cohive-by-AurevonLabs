@@ -1,6 +1,7 @@
 /**
  * Postgres connection + migrations. `DATABASE_URL` selects this backend.
  */
+import { readFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -14,10 +15,18 @@ const MIGRATIONS_DIR = fileURLToPath(new URL('./migrations/', import.meta.url));
 
 export function createDb(url) {
   const ssl = /sslmode=require/.test(url) || /\.(supabase\.co|neon\.tech|render\.com)/.test(url);
+  // Verify the server certificate by default — skipping it lets anyone on the
+  // network path impersonate the database. A provider with a private CA passes
+  // it via COHIVE_PG_CA_FILE; COHIVE_PG_TLS_INSECURE=1 is the explicit escape hatch.
+  const caFile = process.env.COHIVE_PG_CA_FILE;
+  const insecure = process.env.COHIVE_PG_TLS_INSECURE === '1';
+  if (ssl && insecure) console.warn('[cohive-db] COHIVE_PG_TLS_INSECURE=1 — database certificate is NOT verified');
   const pool = new pg.Pool({
     connectionString: url,
     max: Number(process.env.COHIVE_PG_POOL) || 8,
-    ...(ssl ? { ssl: { rejectUnauthorized: false } } : {}),
+    ...(ssl
+      ? { ssl: insecure ? { rejectUnauthorized: false } : { rejectUnauthorized: true, ...(caFile ? { ca: readFileSync(caFile, 'utf8') } : {}) } }
+      : {}),
   });
   pool.on('error', (e) => console.warn('[cohive-db] idle client error:', e?.message || e));
 
