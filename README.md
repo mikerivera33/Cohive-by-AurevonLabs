@@ -14,15 +14,17 @@ Capacitor-ready for the App Store / Play Store.
 
 ## Live
 
-- **Web app**: https://mikerivera33.github.io/cohive-by-aurevonlabs/ — the full app,
-  auto-published from the `gh-pages` branch (single self-contained bundle,
-  hash-locked CSP). If it ever 404s, enable Pages once: repo Settings → Pages →
-  deploy from branch → `gh-pages`.
-- Rebuild + republish: `cd app && npx vite build --config vite.single.config.ts
-  && node scripts/inline-single.mjs`, then copy `app/deploy/cohive.html` over
-  `index.html`/`404.html` on the `gh-pages` branch.
-- `app/netlify.toml` is ready for a zero-config Netlify import from this repo
-  (app.netlify.com → Import from Git) if a netlify.app domain is preferred.
+- **Production (Vercel)**: https://cohive-by-aurevon-labs.vercel.app/ — deploys
+  from `main` on every merge (`vercel.json` at the repo root).
+- **Mirror (GitHub Pages)**: https://mikerivera33.github.io/Cohive-by-AurevonLabs/ —
+  the path is **case-sensitive** and must match the repo name exactly; the
+  all-lowercase spelling 404s. Served from the `gh-pages` branch as one
+  self-contained file (`npm run build:single` → `app/deploy/cohive.html`, copied
+  over `index.html` and `404.html` on that branch).
+- Both are static hosts with no API, so the app runs in its local demo mode there
+  (it probes `/api/health` and falls back to on-device data). Accounts, shared
+  hives and the pot need the Node API (`npm start` in `app/`) on a server host.
+- `app/netlify.toml` is ready for a zero-config Netlify import as an alternative.
 
 ## Run it
 

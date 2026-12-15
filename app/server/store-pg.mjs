@@ -807,12 +807,12 @@ export async function createPgStore(seed, { url }) {
   async function loadBooks(tripId, c = db) {
     const id = String(tripId);
     const { rows: t } = await c.query('SELECT hive_id, owner_id FROM trips WHERE id = $1', [id]);
-    const [{ rows: ex }, { rows: fu }, members, { rows: h }] = await Promise.all([
-      c.query('SELECT * FROM expenses WHERE trip_id = $1 ORDER BY id', [id]),
-      c.query('SELECT * FROM fund_entries WHERE trip_id = $1 ORDER BY id', [id]),
-      membersOf(t[0]?.hive_id, c),
-      c.query('SELECT owner_id FROM hives WHERE id = $1', [t[0]?.hive_id]),
-    ]);
+    // Sequential, not Promise.all: inside a transaction `c` is one client, and
+    // concurrent queries on a single client are deprecated (a throw in pg@9).
+    const { rows: ex } = await c.query('SELECT * FROM expenses WHERE trip_id = $1 ORDER BY id', [id]);
+    const { rows: fu } = await c.query('SELECT * FROM fund_entries WHERE trip_id = $1 ORDER BY id', [id]);
+    const members = await membersOf(t[0]?.hive_id, c);
+    const { rows: h } = await c.query('SELECT owner_id FROM hives WHERE id = $1', [t[0]?.hive_id]);
     const owner = t[0]?.owner_id || h[0]?.owner_id || members[0]?.member_id;
     const raw = ex.map(expenseRow);
     return { owner, hiveId: t[0]?.hive_id, memberIds: members.map((m) => m.member_id), rawExpenses: raw, expenses: raw.map((e) => ({ ...e, paidBy: e.paidBy ?? owner })), fund: fu.map(fundRow) };
