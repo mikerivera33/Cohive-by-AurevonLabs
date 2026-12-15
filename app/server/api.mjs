@@ -22,6 +22,7 @@ import {
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import { mailConfigured, sendMagicLink } from './mail.mjs';
+import { devMode } from './devMode.mjs';
 
 const SCAN_LIMIT_USER = { limit: 30, windowMs: 60_000 };
 const SCAN_LIMIT_IP = { limit: 60, windowMs: 60_000 };
@@ -221,6 +222,8 @@ export function createApi(deps = {}) {
 
     // ── Auth ──────────────────────────────────────────────────
     if (method === 'POST' && path === '/api/auth/register') {
+      // Password accounts carry no proof of email ownership: development only.
+      if (!devMode()) return json(404, { error: 'not_found' });
       const limited = rateLimitAuth();
       if (limited) return limited;
       const result = await store.register(body);
@@ -228,6 +231,7 @@ export function createApi(deps = {}) {
       return json(201, result, { 'Set-Cookie': sessionCookie(result.token) });
     }
     if (method === 'POST' && path === '/api/auth/login') {
+      if (!devMode()) return json(404, { error: 'not_found' });
       const limited = rateLimitAuth();
       if (limited) return limited;
       const result = await store.login(body);
@@ -258,7 +262,7 @@ export function createApi(deps = {}) {
         }
         return json(200, { ok: true, email: result.email, sent: true });
       }
-      if (process.env.NODE_ENV === 'production') return json(503, { error: 'mail_not_configured' });
+      if (!devMode()) return json(503, { error: 'mail_not_configured' });
       // Local / preview: hand the link back so the flow stays testable end to end.
       return json(200, { ok: true, email: result.email, sent: false, devLink: link });
     }
@@ -369,7 +373,7 @@ export function createApi(deps = {}) {
     // Demo purchases mirror the pricing sheet server-side — never in production.
     if (method === 'POST' && path === '/api/billing/demo-purchase') {
       if (!user) return json(401, { error: 'unauthorized' });
-      if (process.env.NODE_ENV === 'production') return json(403, { error: 'billing_not_configured' });
+      if (!devMode()) return json(403, { error: 'billing_not_configured' });
       const result = await store.demoPurchase(user.id, body.tier);
       if (result.error) return json(result.status, { error: result.error });
       return json(200, result);
