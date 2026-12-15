@@ -31,12 +31,16 @@ import {
   normalizePayHandle,
   inviteExhausted,
   listingFromInput,
+  isRetiredSlot,
+  DELETED_MEMBER_NAME,
   newId,
   newInviteCode,
   newToken,
   normalizeEmail,
   publicInvite,
   restaurantFromInput,
+  rememberProviderSub,
+  matchesProviderSub,
   sha256,
   spotFromCandidate,
   tripFromBody,
@@ -255,12 +259,13 @@ export function createStore(seed = null, options = {}) {
   /**
    * First proof of email ownership (magic link or a verified provider) claims an
    * account that was only ever registered or demo-squatted: whoever held it
-   * unproven loses every session and the provisional password.
+   * unproven loses every session, the provisional password, and any profile
+   * fields they could have planted (payout handle, referral attribution).
    */
   function claimUnverified(user) {
     if (user.oauthVerified) return;
     revokeSessions(user.id);
-    Object.assign(user, hashPassword(newToken()), { oauthVerified: true });
+    Object.assign(user, hashPassword(newToken()), { oauthVerified: true, payHandle: null, referredBy: null });
   }
 
   /** A real account starts with its own hive and trip, never the shared demo one. */
@@ -271,7 +276,12 @@ export function createStore(seed = null, options = {}) {
 
   function userBySub(provider, sub) {
     if (!sub) return null;
-    for (const u of users.values()) if (u.provider === provider && u.providerSub === sub && !u.deletedAt) return u;
+    const seen = new Set();
+    for (const u of users.values()) {
+      if (!u?.id || seen.has(u.id)) continue;
+      seen.add(u.id);
+      if (matchesProviderSub(u, provider, sub)) return u;
+    }
     return null;
   }
 
@@ -344,13 +354,13 @@ export function createStore(seed = null, options = {}) {
     if (!user) {
       const mail = norm || `${p}-${sha256(providerSub || id()).slice(0, 16)}@cohive.local`;
       if (users.has(mail)) return err('email_taken', 409);
-      user = insertUser({ id: id(), email: mail, name: display || (norm ? norm.split('@')[0] : 'You'), ...hashPassword(newToken()), provider: p, providerSub, oauthVerified: true });
+      user = insertUser({ id: id(), email: mail, name: display || (norm ? norm.split('@')[0] : 'You'), ...hashPassword(newToken()), oauthVerified: true });
+      rememberProviderSub(user, p, providerSub);
       created = true;
       provisionStarter(user);
     } else {
       claimUnverified(user);
-      user.provider = p;
-      if (providerSub) user.providerSub = providerSub;
+      rememberProviderSub(user, p, providerSub);
     }
     schedulePersist();
     return { user: publicUser(user), token: createSession(user.id), mode: 'oauth', created };
@@ -405,13 +415,24 @@ export function createStore(seed = null, options = {}) {
     if (!user) return err('not_found', 404);
     for (const [token, s] of sessions) if (s.userId === userId) sessions.delete(token);
     users.delete(user.email);
-    Object.assign(user, { email: `deleted-${user.id}@cohive.local`, name: 'Deleted member', salt: null, hash: null, provider: null, contact: undefined, deletedAt: now() });
+    Object.assign(user, {
+      email: `deleted-${user.id}@cohive.local`,
+      name: DELETED_MEMBER_NAME,
+      salt: null,
+      hash: null,
+      provider: null,
+      providerSub: null,
+      appleSub: null,
+      googleSub: null,
+      contact: undefined,
+      deletedAt: now(),
+    });
     users.set(user.email, user);
     for (const members of memberships.values()) {
       for (const m of members) {
         if (m.userId === userId) {
           m.userId = null; // ledger key (memberId) stays so balances still add up
-          m.name = 'Deleted member';
+          m.name = DELETED_MEMBER_NAME;
         }
       }
     }
@@ -595,7 +616,7 @@ export function createStore(seed = null, options = {}) {
     const denied = requireHiveMember(hiveId, userId);
     if (denied) return denied;
     const display = cleanText(name, 64);
-    if (!display) return err('invalid_name', 400);
+    if (!display || display === DELETED_MEMBER_NAME) return err('invalid_name', 400);
     const members = membersOf(hiveId);
     if (members.length >= MAX_MEMBERS_PER_TRIP) return err('member_limit', 400);
     const member = { userId: null, memberId: 'invite-' + id(), name: display, color: MEMBER_COLORS[members.length % MEMBER_COLORS.length], role: 'member' };
@@ -615,6 +636,7 @@ export function createStore(seed = null, options = {}) {
       const m = membersOf(h).find((x) => x.memberId === memberId);
       if (!m) return err('member_not_found', 404);
       if (m.userId) return err('already_joined', 409);
+      if (isRetiredSlot(m)) return err('slot_retired', 409);
     }
     let count = 0;
     for (const i of invites.values()) if (i.hiveId === h) count++;
@@ -678,6 +700,7 @@ export function createStore(seed = null, options = {}) {
       const slot = members.find((m) => m.memberId === i.memberId);
       if (!slot) return err('member_not_found', 404);
       if (slot.userId) return err('invite_used', 409);
+      if (isRetiredSlot(slot)) return err('slot_retired', 409);
       slot.userId = userId;
       if (user.name && user.name !== 'You') slot.name = user.name;
       member = slot;

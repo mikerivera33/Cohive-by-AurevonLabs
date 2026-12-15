@@ -83,6 +83,21 @@ export function isPlaceholderMember(memberId) {
   return String(memberId).startsWith('invite-');
 }
 
+/** Server-written label for a hive slot after the bound user deletes their account. */
+export const DELETED_MEMBER_NAME = 'Deleted member';
+
+/**
+ * A slot that once had a user, then lost them on account deletion.
+ * Never re-bind these: the memberId is still the ledger key, so a new
+ * account on the same slot could withdraw the deleted member's pot.
+ * Accepts both memory-store (userId) and Postgres (user_id) rows.
+ */
+export function isRetiredSlot(member) {
+  if (!member) return false;
+  const userId = member.userId ?? member.user_id;
+  return !userId && member.name === DELETED_MEMBER_NAME;
+}
+
 /** Normalise a scanner candidate into a stored spot, or return `{ error }`. */
 export function spotFromCandidate(candidate, source, id) {
   if (!candidate || typeof candidate !== 'object' || typeof candidate.name !== 'string') {
@@ -264,4 +279,29 @@ export function publicInvite(i) {
 export function inviteExhausted(i, now = Date.now()) {
   const exp = typeof i.expiresAt === 'number' ? i.expiresAt : new Date(i.expiresAt).getTime();
   return exp < now || i.uses >= i.maxUses;
+}
+
+/**
+ * Record a proven OAuth subject without dropping a different provider's sub.
+ * Apple omits email on repeat sign-ins, so both Apple and Google subjects must
+ * stay on the same user after an email-link merge.
+ */
+export function rememberProviderSub(user, provider, sub) {
+  const p = provider === 'apple' ? 'apple' : 'google';
+  if (!user || !sub) return user;
+  if (p === 'apple') user.appleSub = sub;
+  else user.googleSub = sub;
+  if (!user.providerSub || user.provider === p) {
+    user.provider = p;
+    user.providerSub = sub;
+  }
+  return user;
+}
+
+/** True when `sub` is this user's proven subject for `provider`. */
+export function matchesProviderSub(user, provider, sub) {
+  if (!user || user.deletedAt || !sub) return false;
+  const p = provider === 'apple' ? 'apple' : 'google';
+  if (user.provider === p && user.providerSub === sub) return true;
+  return p === 'apple' ? user.appleSub === sub : user.googleSub === sub;
 }

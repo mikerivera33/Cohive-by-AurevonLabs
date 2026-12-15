@@ -281,6 +281,30 @@ console.log('\nidentity hardening');
     assert.equal(s2.oauthUpsert({ provider: 'google', sub: 'x', email: 'a@b.co', verified: false }).error, 'unverified_identity');
   });
 
+  await aok('claiming a squat wipes the unproven payout handle and referral, not a later proven handle', async () => {
+    const s2 = createStore(seed);
+    const attacker = s2.register({ email: 'attacker@x.io', name: 'Attacker', password: 'password1' });
+    s2.applyEntitlement({ userId: attacker.user.id, tier: 'Platinum', source: 'demo', eventId: 'evt_squat_ref' });
+    const code = s2.meProfile(s2.getSessionUser(attacker.token)).referralCode;
+    assert.match(code, /10$/);
+    const squat = s2.register({ email: 'victim2@gmail.com', name: 'Squatter', password: 'password1', ref: code });
+    assert.equal(s2.meProfile(s2.getSessionUser(squat.token)).referredBy, attacker.user.id);
+    s2.updateProfile(squat.user.id, { payHandle: 'venmo:@attacker' });
+    const claimed = s2.oauthUpsert({ provider: 'google', sub: 'g-victim2', email: 'victim2@gmail.com', name: 'Victim', verified: true });
+    const afterClaim = s2.meProfile(s2.getSessionUser(claimed.token));
+    assert.equal(afterClaim.payHandle, null, 'squatter Venmo must not survive the claim');
+    assert.equal(afterClaim.referredBy, null, 'squatter referral must not survive the claim');
+    s2.updateProfile(claimed.user.id, { payHandle: 'venmo:@victim' });
+    s2.oauthUpsert({ provider: 'google', sub: 'g-victim2', email: 'victim2@gmail.com', verified: true });
+    assert.equal(s2.meProfile(s2.getSessionUser(claimed.token)).payHandle, 'venmo:@victim', 'a proven handle survives re-login');
+    const demo = s2.demoAuth({ provider: 'email', name: 'Squat3', contact: 'v3@x.io', ref: code });
+    s2.updateProfile(demo.user.id, { payHandle: 'cashapp:$attacker' });
+    const viaMagic = s2.consumeMagicLink(s2.requestMagicLink({ email: 'v3@x.io' }).token);
+    const afterMagic = s2.meProfile(s2.getSessionUser(viaMagic.token));
+    assert.equal(afterMagic.payHandle, null, 'demo squat handle cleared on magic claim');
+    assert.equal(afterMagic.referredBy, null, 'demo squat referral cleared on magic claim');
+  });
+
   await aok('demo sign-in re-enters only demo accounts; a provider sub survives an email change', async () => {
     const s2 = createStore(seed);
     s2.register({ email: 'reg@x.io', name: 'R', password: 'password1' });
@@ -291,6 +315,28 @@ console.log('\nidentity hardening');
     assert.equal(s2.demoAuth({ provider: 'email', name: 'D', contact: 'demo@x.io' }).user.id, d1.user.id);
     const first = s2.oauthUpsert({ provider: 'google', sub: 'g-stable', email: 'old@x.io', verified: true });
     assert.equal(s2.oauthUpsert({ provider: 'google', sub: 'g-stable', email: 'new@x.io', verified: true }).user.id, first.user.id);
+  });
+
+  await aok('linking Google to an Apple account keeps the Apple sub so a later email-less Apple sign-in reopens the same user', async () => {
+    const s2 = createStore(seed);
+    const apple1 = s2.oauthUpsert({ provider: 'apple', sub: 'ap-alice', email: 'alice@icloud.com', name: 'Alice', verified: true });
+    const google = s2.oauthUpsert({ provider: 'google', sub: 'gg-alice', email: 'alice@icloud.com', name: 'Alice G', verified: true });
+    assert.equal(google.user.id, apple1.user.id, 'same email merges onto the existing account');
+    assert.equal(google.created, false);
+    const apple2 = s2.oauthUpsert({ provider: 'apple', sub: 'ap-alice', email: '', verified: true });
+    assert.equal(apple2.user.id, apple1.user.id, 'Apple sub still finds the account after Google linked');
+    assert.equal(apple2.created, false, 'must not mint a second account');
+    const trips = s2.listTripsForUser(apple1.user.id);
+    assert.equal(s2.listTripsForUser(apple2.user.id).length, trips.length);
+  });
+
+  await aok('Apple after Google (email present, then omitted) stays on the original user', async () => {
+    const s2 = createStore(seed);
+    const google = s2.oauthUpsert({ provider: 'google', sub: 'gg-bob', email: 'bob@gmail.com', name: 'Bob', verified: true });
+    const apple1 = s2.oauthUpsert({ provider: 'apple', sub: 'ap-bob', email: 'bob@gmail.com', verified: true });
+    assert.equal(apple1.user.id, google.user.id);
+    const apple2 = s2.oauthUpsert({ provider: 'apple', sub: 'ap-bob', email: '', verified: true });
+    assert.equal(apple2.user.id, google.user.id);
   });
 
   await aok('demo sign-in is refused in production unless COHIVE_ALLOW_DEMO=1', async () => {
@@ -727,6 +773,33 @@ console.log('\nidentity + invites (memory store)');
     assert.equal(del.status, 200);
     assert.equal((await call('GET', '/api/auth/me', undefined, zed.token)).status, 401);
     assert.equal(s.login({ email: 'zed@example.com', password: 'hunter2hunter2' }).error, 'invalid_credentials');
+  });
+  await aok('a deleted member\'s slot cannot be re-bound — leftover invite cannot steal their pot', async () => {
+    const owner = s.demoAuth({ provider: 'email', name: 'PotOwner' });
+    const added = await call('POST', '/api/trips/1/members', { name: 'Maya' }, owner.token);
+    assert.equal(added.status, 201);
+    const slot = added.data.member.id;
+    const leftover = await call('POST', '/api/trips/1/invites', { memberId: slot }, owner.token);
+    assert.equal(leftover.status, 201, 'a second invite is allowed while the slot is still a placeholder');
+    const maya = s.register({ email: 'maya-pot@example.com', name: 'Maya', password: 'hunter2hunter2' });
+    assert.equal((await call('POST', '/api/invites/' + added.data.invite.code + '/accept', {}, maya.token)).data.joined, true);
+    const put = await call('POST', '/api/trips/1/fund/contributions', { amount: 100 }, maya.token);
+    assert.equal(put.status, 201);
+    assert.equal((await call('DELETE', '/api/auth/me', undefined, maya.token)).status, 200);
+    const reserved = await call('POST', '/api/trips/1/members', { name: 'Deleted member' }, owner.token);
+    assert.equal(reserved.status, 400);
+    const mint = await call('POST', '/api/trips/1/invites', { memberId: slot }, owner.token);
+    assert.equal(mint.status, 409);
+    assert.equal(mint.data.error, 'slot_retired');
+    const fay = s.register({ email: 'fay-thief@example.com', name: 'Fay', password: 'hunter2hunter2' });
+    const hijack = await call('POST', '/api/invites/' + leftover.data.invite.code + '/accept', {}, fay.token);
+    assert.equal(hijack.status, 409);
+    assert.equal(hijack.data.error, 'slot_retired');
+    const steal = await call('POST', '/api/trips/1/fund/withdrawals', { amount: 100 }, fay.token);
+    assert.equal(steal.status, 403, 'Fay never joined; she cannot withdraw Maya\'s envelope');
+    const trip = await call('GET', '/api/trips/1', undefined, owner.token);
+    assert.equal(trip.data.members.find((m) => m.id === slot).name, 'Deleted member');
+    assert.ok(trip.data.fund.some((f) => f.memberId === slot && f.kind === 'contribution' && f.amount === 100));
   });
   await aok('invites and magic links survive a snapshot round-trip', async () => {
     const snap = JSON.parse(JSON.stringify(s._snapshot()));
