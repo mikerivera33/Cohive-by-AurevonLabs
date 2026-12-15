@@ -280,3 +280,28 @@ export function inviteExhausted(i, now = Date.now()) {
   const exp = typeof i.expiresAt === 'number' ? i.expiresAt : new Date(i.expiresAt).getTime();
   return exp < now || i.uses >= i.maxUses;
 }
+
+/**
+ * Record a proven OAuth subject without dropping a different provider's sub.
+ * Apple omits email on repeat sign-ins, so both Apple and Google subjects must
+ * stay on the same user after an email-link merge.
+ */
+export function rememberProviderSub(user, provider, sub) {
+  const p = provider === 'apple' ? 'apple' : 'google';
+  if (!user || !sub) return user;
+  if (p === 'apple') user.appleSub = sub;
+  else user.googleSub = sub;
+  if (!user.providerSub || user.provider === p) {
+    user.provider = p;
+    user.providerSub = sub;
+  }
+  return user;
+}
+
+/** True when `sub` is this user's proven subject for `provider`. */
+export function matchesProviderSub(user, provider, sub) {
+  if (!user || user.deletedAt || !sub) return false;
+  const p = provider === 'apple' ? 'apple' : 'google';
+  if (user.provider === p && user.providerSub === sub) return true;
+  return p === 'apple' ? user.appleSub === sub : user.googleSub === sub;
+}

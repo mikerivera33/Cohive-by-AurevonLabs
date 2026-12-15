@@ -30,6 +30,9 @@ if (!url) {
 
 let passed = 0;
 async function aok(label, fn) {
+  // Each check registers fresh accounts from one IP; without a reset, the
+  // per-IP auth limit trips once enough checks run, and later ones get 429.
+  resetRateLimits();
   try {
     await fn();
     passed++;
@@ -136,6 +139,10 @@ await aok('identity hardening on Postgres: a verified claim evicts a squatter, s
   assert.equal((await call('POST', '/api/auth/login', { email: 'owner@example.com', password: 'correct horse' })).status, 401, 'provisional password retired');
   const again = await store.oauthUpsert({ provider: 'apple', sub: '001.owner', email: '', verified: true });
   assert.equal(again.user.id, squat.data.user.id, 'Apple sub reopens the account without an email');
+  const viaGoogle = await store.oauthUpsert({ provider: 'google', sub: 'gg-owner', email: 'owner@example.com', name: 'Owner', verified: true });
+  assert.equal(viaGoogle.user.id, squat.data.user.id, 'Google email-link stays on the same account');
+  const appleAfterGoogle = await store.oauthUpsert({ provider: 'apple', sub: '001.owner', email: '', verified: true });
+  assert.equal(appleAfterGoogle.user.id, squat.data.user.id, 'Apple sub still works after Google linked');
   assert.equal((await store.demoAuth({ provider: 'email', name: 'X', contact: 'owner@example.com' })).error, 'use_registered_login');
   assert.equal((await store.oauthUpsert({ provider: 'google', sub: 'g', email: 'z@example.com', verified: false })).error, 'unverified_identity');
   const fresh = await store.oauthUpsert({ provider: 'google', sub: 'g-fresh', email: 'fresh@example.com', name: 'Fresh', verified: true });
