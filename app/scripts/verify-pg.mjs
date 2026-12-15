@@ -30,6 +30,9 @@ if (!url) {
 
 let passed = 0;
 async function aok(label, fn) {
+  // Each check registers fresh accounts from one IP; without a reset, the
+  // per-IP auth limit trips once enough checks run, and later ones get 429.
+  resetRateLimits();
   try {
     await fn();
     passed++;
