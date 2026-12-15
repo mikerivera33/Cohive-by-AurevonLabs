@@ -147,6 +147,19 @@ await aok('identity hardening on Postgres: a verified claim evicts a squatter, s
   assert.equal((await call('GET', '/api/trips/1', undefined, fresh.token)).status, 403, 'never the shared seed hive');
 });
 
+await aok('identity hardening on Postgres: claim wipes a squatters payHandle and referredBy', async () => {
+  const attacker = await call('POST', '/api/auth/register', { email: 'thief@example.com', name: 'Thief', password: 'correct horse' });
+  await store.applyEntitlement({ userId: attacker.data.user.id, tier: 'Platinum', source: 'demo', eventId: 'evt_pg_squat_ref' });
+  const code = (await call('GET', '/api/auth/me', undefined, attacker.data.token)).data.referralCode;
+  const squat = await call('POST', '/api/auth/register', { email: 'mark@example.com', name: 'Squatter', password: 'correct horse', ref: code });
+  assert.equal((await call('GET', '/api/auth/me', undefined, squat.data.token)).data.referredBy, attacker.data.user.id);
+  await call('POST', '/api/auth/me/profile', { payHandle: 'venmo:@thief' }, squat.data.token);
+  const claimed = await store.oauthUpsert({ provider: 'google', sub: 'g-mark', email: 'mark@example.com', name: 'Mark', verified: true });
+  const after = await store.meProfile(claimed.user);
+  assert.equal(after.payHandle, null, 'squatter Venmo must not survive the claim');
+  assert.equal(after.referredBy, null, 'squatter referral must not survive the claim');
+});
+
 let inviteCode;
 let placeholder;
 await aok('invite: adding a member mints a single-use invite link', async () => {
@@ -301,6 +314,30 @@ await aok('account deletion revokes sessions and anonymises, ledger stays balanc
   assert.ok(trip.data.fund.every((f) => f.memberId !== undefined));
   const login = await call('POST', '/api/auth/login', { email: 'ada@example.com', password: 'correct horse' });
   assert.equal(login.status, 401);
+});
+
+await aok('a deleted member\'s slot cannot be re-bound — leftover invite cannot steal their pot', async () => {
+  const added = await call('POST', '/api/trips/' + magicTrip + '/members', { name: 'Eve' }, bo.token);
+  assert.equal(added.status, 201);
+  const slot = added.data.member.id;
+  const leftover = await call('POST', '/api/trips/' + magicTrip + '/invites', { memberId: slot }, bo.token);
+  assert.equal(leftover.status, 201);
+  const eve = await call('POST', '/api/auth/register', { email: 'eve-pot@example.com', name: 'Eve', password: 'correct horse' });
+  assert.equal((await call('POST', '/api/invites/' + added.data.invite.code + '/accept', {}, eve.data.token)).data.joined, true);
+  const put = await call('POST', '/api/trips/' + magicTrip + '/fund/contributions', { amount: 80 }, eve.data.token);
+  assert.equal(put.status, 201);
+  assert.equal((await call('DELETE', '/api/auth/me', undefined, eve.data.token)).status, 200);
+  const mint = await call('POST', '/api/trips/' + magicTrip + '/invites', { memberId: slot }, bo.token);
+  assert.equal(mint.status, 409);
+  assert.equal(mint.data.error, 'slot_retired');
+  const fay = await call('POST', '/api/auth/register', { email: 'fay-thief@example.com', name: 'Fay', password: 'correct horse' });
+  const hijack = await call('POST', '/api/invites/' + leftover.data.invite.code + '/accept', {}, fay.data.token);
+  assert.equal(hijack.status, 409);
+  assert.equal(hijack.data.error, 'slot_retired');
+  const steal = await call('POST', '/api/trips/' + magicTrip + '/fund/withdrawals', { amount: 80 }, fay.data.token);
+  assert.equal(steal.status, 403);
+  const trip = await call('GET', '/api/trips/' + magicTrip, undefined, bo.token);
+  assert.equal(trip.data.members.find((m) => m.id === slot).name, 'Deleted member');
 });
 
 await aok('hives: list, create, per-hive trip cap, Nest + Table CRUD on Postgres', async () => {

@@ -27,6 +27,8 @@ import {
   normalizePayHandle,
   inviteExhausted,
   listingFromInput,
+  isRetiredSlot,
+  DELETED_MEMBER_NAME,
   newId,
   newInviteCode,
   newToken,
@@ -198,13 +200,15 @@ export async function createPgStore(seed, { url }) {
     return userRow(rows[0]) || null;
   }
 
-  /** First proof of email ownership evicts an unproven (register / demo) holder: sessions gone, password rotated. */
+  /** First proof of email ownership evicts an unproven (register / demo) holder: sessions gone, password rotated, planted payHandle/referredBy cleared. */
   async function claimUnverified(c, user) {
     if (user.oauthVerified) return;
     const pw = hashPassword(newToken());
     await c.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
-    await c.query('UPDATE users SET salt = $2, hash = $3, oauth_verified = true WHERE id = $1', [user.id, pw.salt, pw.hash]);
+    await c.query('UPDATE users SET salt = $2, hash = $3, oauth_verified = true, pay_handle = NULL, referred_by = NULL WHERE id = $1', [user.id, pw.salt, pw.hash]);
     user.oauthVerified = true;
+    user.payHandle = null;
+    user.referredBy = null;
   }
 
   /** A real account starts with its own hive and trip, never the shared demo one. */
@@ -346,12 +350,12 @@ export async function createPgStore(seed, { url }) {
       if (!user) return err('not_found', 404);
       await c.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
       await c.query(
-        `UPDATE users SET email = $2, name = 'Deleted member', salt = NULL, hash = NULL, provider = NULL,
+        `UPDATE users SET email = $2, name = $3, salt = NULL, hash = NULL, provider = NULL,
          provider_sub = NULL, apple_sub = NULL, google_sub = NULL,
          contact = NULL, oauth_verified = false, deleted_at = now() WHERE id = $1`,
-        [userId, `deleted-${userId}@cohive.local`]
+        [userId, `deleted-${userId}@cohive.local`, DELETED_MEMBER_NAME]
       );
-      await c.query("UPDATE hive_members SET user_id = NULL, name = 'Deleted member' WHERE user_id = $1", [userId]);
+      await c.query('UPDATE hive_members SET user_id = NULL, name = $2 WHERE user_id = $1', [userId, DELETED_MEMBER_NAME]);
       return { ok: true };
     });
   }
@@ -545,7 +549,7 @@ export async function createPgStore(seed, { url }) {
     const denied = await requireHiveMember(hiveId, userId);
     if (denied) return denied;
     const display = cleanText(name, 64);
-    if (!display) return err('invalid_name', 400);
+    if (!display || display === DELETED_MEMBER_NAME) return err('invalid_name', 400);
     const id = String(hiveId);
     return db.tx(async (c) => {
       await c.query('SELECT 1 FROM hives WHERE id = $1 FOR UPDATE', [id]);
@@ -584,9 +588,10 @@ export async function createPgStore(seed, { url }) {
       return await db.tx(async (c) => {
         await c.query('SELECT 1 FROM hives WHERE id = $1 FOR UPDATE', [id]);
         if (memberId) {
-          const { rows } = await c.query('SELECT user_id FROM hive_members WHERE hive_id = $1 AND member_id = $2', [id, memberId]);
+          const { rows } = await c.query('SELECT user_id, name FROM hive_members WHERE hive_id = $1 AND member_id = $2', [id, memberId]);
           if (!rows.length) return err('member_not_found', 404);
           if (rows[0].user_id) return err('already_joined', 409);
+          if (isRetiredSlot(rows[0])) return err('slot_retired', 409);
         }
         return { invite: publicInvite(await insertInvite(c, id, userId, { memberId, maxUses: opts.maxUses })) };
       });
@@ -643,6 +648,7 @@ export async function createPgStore(seed, { url }) {
         const slot = members.find((m) => m.member_id === i.member_id);
         if (!slot) return err('member_not_found', 404);
         if (slot.user_id) return err('invite_used', 409);
+        if (isRetiredSlot(slot)) return err('slot_retired', 409);
         const name = user.name && user.name !== 'You' ? user.name : slot.name;
         await c.query('UPDATE hive_members SET user_id = $3, name = $4 WHERE hive_id = $1 AND member_id = $2', [i.hive_id, i.member_id, userId, name]);
         member = { ...slot, user_id: userId, name };
