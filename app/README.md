@@ -264,6 +264,35 @@ signed-in user to the placeholder — the placeholder's id stays the ledger key,
 contributions logged against "Maya" before she joined are still hers. The app captures
 `?invite=CODE` from a link, keeps it through onboarding, and redeems it once a session exists.
 
+### Group decisions — dates, per-person budget, vote-by
+
+One action per request: `POST /api/trips/:id/decide` with `{type: 'propose_dates', start, end}`,
+`{type: 'withdraw_dates', id}` (proposer only), `{type: 'toggle_date', id}`,
+`{type: 'set_budget', amount | null}` or `{type: 'set_vote_by', date | null}`; the reply is the
+trip's whole `decide` state, also returned on `GET /api/trips/:id` as `trip.decide`. The rules
+live in `src/engine/decide.ts` and run unchanged on the server (bundled) and offline. Postgres
+keeps it in `trips.decide` (migration 008) and applies each action under the trip row lock.
+Availability is keyed by member id, like votes and the ledger; only current members count when
+ranking. In the app: the **When?** card on Spots, a per-person cap on Budget with
+"Over $X/person" flags on spots, and For you reminders that move to the top within two days of
+the vote-by date.
+
+### Share-sheet intake
+
+The PWA manifest's `share_target` opens `/?share_title=…&share_text=…&share_url=…`. The app
+joins the three, drops repeats, sanitises them like a paste and fills the link scanner; nothing
+is fetched or added until the user taps **Scan**, and the params are stripped from the URL.
+Works for installed PWAs on Android. iOS needs a native Share Extension target in Xcode that
+hands the shared URL to the app (not built yet).
+
+### Launch scope
+
+`VITE_LAUNCH_SCOPE=trips npm run build` builds group trip planning only: no Nest or Table tabs,
+home cards, onboarding choices, map pins, activity rows or People facts. Anything else (or
+unset) builds the full app. Data and API are unchanged, so switching back needs no migration.
+`src/lib/launchScope.ts` is the only place that reads the variable;
+`npm run scope:trips` checks a trips-only build (CI runs it on every push).
+
 ## Product rules
 
 - **Money — pot + envelopes.** Each member's contribution sits in their own envelope; a

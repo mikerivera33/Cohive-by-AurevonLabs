@@ -26,6 +26,7 @@ npm run smoke          # 94-check browser walkthrough (needs Playwright — see 
 npm run e2e:payments   # 21-check payments walkthrough on an iPhone viewport (pot, tiers, booking gate, iOS tap targets)
 npm run stress         # browser endurance: heap/node/listener tracking, floods, spam
 npm run a11y           # axe audit, all screens, both themes — must stay clean
+npm run scope:trips    # trips-only build check (VITE_LAUNCH_SCOPE=trips — see app/README.md)
 ```
 
 CI (`.github/workflows/ci.yml`) runs all of the above plus `npm audit`
@@ -68,6 +69,13 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus `npm audit`
   details; contact import is Free and nobody is notified. Server `voters` are computed on read,
   keyed by member id (never user id), and drop deleted accounts — shared helper `votersFor` in
   `server/rules.mjs`. Keep `verify:people` green when touching any of it.
+- **Group decisions** (`app/src/engine/decide.ts`): date options + availability, per-person cap and
+  vote-by live on the trip (`trip.decide`), one rule set for server and offline client like the
+  ledger. Availability is keyed by member id; ranking counts current members only. Postgres applies
+  each action under `SELECT … FOR UPDATE` (migration 008).
+- **Launch scope**: `VITE_LAUNCH_SCOPE=trips` builds trips only (partner advice for v1); default is
+  `full`. Read it only through `app/src/lib/launchScope.ts` (`tabInScope`, `LAUNCH_SCOPE`); any new
+  Nest/Table surface must check it. `npm run scope:trips` guards the trips build in CI.
 - **Tests**: keep `npm run verify:engine` and the smoke suite green; the smoke
   suite fails on any browser console error. Map tile CDNs may be unreachable in
   sandboxes — the map checks assert Leaflet init + marker pins, not painted tiles.
