@@ -100,6 +100,17 @@ for (const v of ['Spots', 'Plan', 'Budget', 'Crew']) {
   await page.waitForTimeout(350);
   await scan('trip · ' + v.toLowerCase());
 }
+// Group decisions: a per-person cap (flags on spots), the date form and the vote-by editor open.
+await page.getByRole('button', { name: 'Budget', exact: true }).click();
+await page.getByLabel('Budget per person').fill('25');
+await page.getByRole('button', { name: 'Set cap' }).click();
+await page.waitForTimeout(300);
+await scan('trip · budget (cap set)');
+await page.getByRole('button', { name: 'Spots', exact: true }).click();
+await page.getByRole('button', { name: '+ Suggest dates' }).click();
+await page.getByRole('button', { name: /Change the vote-by date/ }).click();
+await page.waitForTimeout(350);
+await scan('trip · spots (dates + cap)');
 await tab('Nest');
 await scan('nest');
 await tab('Table');
@@ -118,6 +129,10 @@ await page.waitForTimeout(400);
 await tab('Hive');
 await scan('hive home (light)');
 await peopleScreens(' (light)');
+await tab('Trip');
+await page.getByRole('button', { name: 'Spots', exact: true }).click();
+await page.waitForTimeout(350);
+await scan('trip · spots (light)');
 await tab('You');
 await scan('you (light)');
 

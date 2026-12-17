@@ -86,7 +86,7 @@ clearing every balance in ≤ n−1 transfers.
 
 ### People — `npm run verify:people`
 
-43 checks: the index is deterministic and idempotent, never includes you, and keeps two
+45 checks: the index is deterministic and idempotent, never includes you, and keeps two
 same-named people in one hive apart while merging the same name across hives (a "separate"
 choice always wins); every person's money facts add up to your own ledger balance across 200
 random books; 37 plain-language phrasings parse to the right question and the parser is
@@ -98,8 +98,8 @@ storage or API client.
 
 ### End to end — `npm run smoke`
 
-89 checks driving a real browser through every flow: onboarding → auth → create hive →
-invite → home → trip map → scan and add → tier voting → itinerary generation → budget →
+93 checks driving a real browser through every flow: onboarding → auth → create hive →
+invite → home → trip map → scan and add → tier voting → date poll, vote-by and per-person cap → itinerary generation → budget →
 crew → Nest → Table → pricing → all 21 connections → theme toggle → persistence across a
 reload → replay tour → desktop bezel — plus deep flows: scanner results and list filters
 surviving navigation, un-voting a tier, regenerating with a different day count, a real
@@ -306,7 +306,7 @@ contributions logged against "Maya" before she joined are still hers. The app ca
 - **Native**: `android:allowBackup="false"`; iOS ATS fully on (no exceptions);
   app id and manifests validated.
 - **CI**: `.github/workflows/ci.yml` runs audit (fails on any vulnerability),
-  typecheck+build, the engine and People suites, the 89-check walkthrough, the browser
+  typecheck+build, the engine and People suites, the 93-check walkthrough, the browser
   stress run, the axe audit, and a `cap sync` sanity check on every push/PR.
 
 ## What's persisted

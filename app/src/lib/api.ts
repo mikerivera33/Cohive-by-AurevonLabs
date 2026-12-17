@@ -3,6 +3,7 @@
  * Session token is persisted via the validated storage helpers.
  */
 import { isSessionToken, load, save } from './storage';
+import type { DecideAction } from '../engine/decide';
 import type {
   Expense,
   FundEntry,
@@ -313,7 +314,7 @@ export async function apiHiveVersion(hiveId: string) {
 
 export async function apiGetTrip(tripId: string) {
   return apiFetch<{
-    trip: { id: string; hiveId?: string; name: string; city: string; lat: number; lng: number; expenses?: Expense[] };
+    trip: { id: string; hiveId?: string; name: string; city: string; lat: number; lng: number; expenses?: Expense[]; decide?: unknown };
     spots: Spot[];
     members: Member[];
     fund?: FundEntry[];
@@ -363,6 +364,14 @@ export async function apiCastVote(tripId: string, spotId: number, tier: Tier | n
   return apiFetch<{ spot: Spot }>('/api/trips/' + encodeURIComponent(tripId) + '/votes', {
     method: 'POST',
     body: JSON.stringify({ spotId, tier }),
+  });
+}
+
+/** One group-decision action (dates, per-person budget, vote-by); returns the trip's new state. */
+export async function apiDecide(tripId: string, action: DecideAction) {
+  return apiFetch<{ decide: unknown }>('/api/trips/' + encodeURIComponent(tripId) + '/decide', {
+    method: 'POST',
+    body: JSON.stringify(action),
   });
 }
 

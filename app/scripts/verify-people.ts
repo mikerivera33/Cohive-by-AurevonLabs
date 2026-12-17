@@ -297,6 +297,25 @@ ok('dismissed nudges stay dismissed', () => {
   assert.ok(!left.some((n) => n.id === nudges[0].id));
   assert.equal(left.length, nudges.length - 1);
 });
+ok('date options awaiting you become an "Answer" nudge after the vote nudge', () => {
+  const withDates = buildNudges(idx, { ...ctx, datesAwaiting: 2 }, [], NOW);
+  const d = withDates.find((n) => n.kind === 'dates')!;
+  assert.equal(d.text, '2 date options need your answer');
+  assert.equal(d.action, 'vote');
+  assert.ok(withDates.indexOf(d) > withDates.findIndex((n) => n.kind === 'unvoted'));
+  assert.ok(!buildNudges(idx, { ...ctx, datesAwaiting: 0 }, [], NOW).some((n) => n.kind === 'dates'));
+});
+ok('a near vote-by date puts open votes first, names the deadline and re-surfaces a dismissed card', () => {
+  const calm = buildNudges(idx, { ...ctx, datesAwaiting: 1, voteBy: { daysLeft: 5, closed: false, label: 'Voting closes in 5 days' } }, [], NOW);
+  assert.equal(calm.find((n) => n.kind === 'unvoted')!.text, '3 spots need your vote', 'far deadlines change nothing');
+  const dismissed = calm.filter((n) => n.kind === 'unvoted' || n.kind === 'dates').map((n) => n.id);
+  const due = buildNudges(idx, { ...ctx, datesAwaiting: 1, voteBy: { daysLeft: 1, closed: false, label: 'Voting closes tomorrow' } }, dismissed, NOW);
+  assert.equal(due[0].kind, 'unvoted', 'urgent votes outrank money');
+  assert.equal(due[0].text, '3 spots need your vote — voting closes tomorrow');
+  assert.equal(due[1].text, '1 date option needs your answer — voting closes tomorrow');
+  const closed = buildNudges(idx, { ...ctx, voteBy: { daysLeft: -1, closed: true, label: 'Voting closed' } }, [], NOW);
+  assert.equal(closed.find((n) => n.kind === 'unvoted')!.text, '3 spots need your vote', 'a closed vote adds no urgency');
+});
 ok('settle-up nudges carry the exact transfer', () => {
   const ex = [{ id: 1, label: 'Dinner', category: 'food', amount: 76, paidBy: 3, splitWith: [1, 3] }];
   const s = seedSources({ trips: [{ ...src.trips[0], expenses: ex, fund: [] }] });

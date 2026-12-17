@@ -18,6 +18,7 @@ import type {
   Tier,
   Trip,
 } from '../types';
+import type { TripDecide } from './decide';
 
 let nid = 100;
 
@@ -151,6 +152,24 @@ export const members: Member[] = [
   { id: 2, name: 'Maya', color: '#A78BFA', payHandle: 'cashapp:$maya' },
   { id: 3, name: 'Ben', color: '#34D399', payHandle: null },
 ];
+
+/**
+ * Demo group decision: Maya and Ben have each proposed dates and marked when
+ * they're free; You haven't answered yet, and voting closes in three days.
+ * Built relative to `now` so the demo never shows dates in the past.
+ */
+export function seedDecide(now: Date = new Date()): TripDecide {
+  const day = (n: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + n)).toISOString().slice(0, 10);
+  return {
+    dates: [
+      { id: 'seed-d1', start: day(45), end: day(49), by: '2' },
+      { id: 'seed-d2', start: day(59), end: day(63), by: '3' },
+    ],
+    dateVotes: { 'seed-d1': ['2', '3'], 'seed-d2': ['3'] },
+    budgetPerPerson: null,
+    voteBy: day(3),
+  };
+}
 
 /** Demo pot — You and Maya have chipped in; Ben hasn't yet. */
 export const fund: FundEntry[] = [

@@ -178,7 +178,7 @@ export interface QueryResult {
 
 /* ── nudges ("For you") ────────────────────────────────────────── */
 
-export type NudgeKind = 'settle_out' | 'settle_in' | 'unvoted' | 'pending_invite' | 'no_pot' | 'stale';
+export type NudgeKind = 'settle_out' | 'settle_in' | 'unvoted' | 'dates' | 'pending_invite' | 'no_pot' | 'stale';
 export type NudgeAction = 'settle' | 'person' | 'vote' | 'invite' | 'plan';
 
 export interface Nudge {

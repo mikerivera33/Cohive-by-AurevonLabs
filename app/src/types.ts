@@ -1,3 +1,5 @@
+import type { TripDecide } from './engine/decide';
+
 export type Category =
   | 'food'
   | 'sight'
@@ -96,6 +98,8 @@ export interface Trip extends LatLng {
   budget: number;
   currency: string;
   expenses: Expense[];
+  /** Group decisions: date options + who can make them, per-person cap, vote-by. */
+  decide?: TripDecide;
 }
 
 export interface Member {

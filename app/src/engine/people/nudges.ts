@@ -13,11 +13,18 @@ export interface NudgeContext {
   /** Current trip key and how many of its spots still lack your vote. */
   tripKey: string;
   unvotedSpots: number;
+  /** Date options on the current trip you haven't answered. */
+  datesAwaiting?: number;
+  /** The current trip's vote-by deadline, from `voteByState` (engine/decide.ts). */
+  voteBy?: { daysLeft: number; closed: boolean; label: string } | null;
   /** Days without a shared plan before someone counts as "quiet". */
   staleDays?: number;
 }
 
-const RANK = { settle_out: 10, settle_in: 20, unvoted: 30, pending_invite: 40, no_pot: 50, stale: 60 } as const;
+const RANK = { due: 5, settle_out: 10, settle_in: 20, unvoted: 30, dates: 31, pending_invite: 40, no_pot: 50, stale: 60 } as const;
+
+/** Within this many days of the vote-by date, open votes jump to the top and say so. */
+const DUE_DAYS = 2;
 
 const memberIdOf = (anchor: string): MemberId => {
   const raw = anchor.slice(2);
@@ -90,16 +97,37 @@ export function buildNudges(index: PeopleIndex, ctx: NudgeContext, dismissed: re
     }
   }
 
+  // Reminders: once the vote-by date is near, open votes rank first and carry the
+  // deadline. The id changes when it turns urgent, so a card dismissed earlier
+  // comes back once — that is the reminder.
+  const vb = ctx.voteBy && !ctx.voteBy.closed ? ctx.voteBy : null;
+  const due = vb !== null && vb.daysLeft <= DUE_DAYS;
+  const dueTag = due ? `:due${vb!.daysLeft}` : '';
+  const dueText = due ? ` — ${vb!.label.charAt(0).toLowerCase()}${vb!.label.slice(1)}` : '';
+
   if (ctx.unvotedSpots > 0) {
     const n = ctx.unvotedSpots;
     out.push({
-      id: `unvoted:${ctx.tripKey}:${n}`,
+      id: `unvoted:${ctx.tripKey}:${n}${dueTag}`,
       kind: 'unvoted',
       personId: null,
-      text: `${n} ${n === 1 ? 'spot needs' : 'spots need'} your vote`,
+      text: `${n} ${n === 1 ? 'spot needs' : 'spots need'} your vote${dueText}`,
       action: 'vote',
       actionLabel: 'Vote',
-      rank: RANK.unvoted,
+      rank: due ? RANK.due : RANK.unvoted,
+    });
+  }
+
+  const dates = ctx.datesAwaiting ?? 0;
+  if (dates > 0) {
+    out.push({
+      id: `dates:${ctx.tripKey}:${dates}${dueTag}`,
+      kind: 'dates',
+      personId: null,
+      text: `${dates} date ${dates === 1 ? 'option needs' : 'options need'} your answer${dueText}`,
+      action: 'vote',
+      actionLabel: 'Answer',
+      rank: due ? RANK.due + 1 : RANK.dates,
     });
   }
 

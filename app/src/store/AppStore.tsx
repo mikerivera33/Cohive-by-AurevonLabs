@@ -19,6 +19,8 @@ import {
   withdrawable,
 } from '../engine/ledger';
 import type { LedgerSummary, Transfer } from '../engine/ledger';
+import { applyDecide, budgetCheck, datesAwaiting, emptyDecide, rankDates, sanitizeDecide, voteByState } from '../engine/decide';
+import type { BudgetCheck, DecideAction, RankedDate, TripDecide } from '../engine/decide';
 import * as seed from '../engine/seed';
 import { buildPeopleIndex } from '../engine/people/index';
 import { buildNudges } from '../engine/people/nudges';
@@ -44,6 +46,7 @@ import {
   apiHiveVersion,
   onHiveSync,
   apiCastVote,
+  apiDecide,
   apiContribute,
   apiCreateInvite,
   apiDeleteAccount,
@@ -204,6 +207,16 @@ interface AppStore {
   /* trip interactions */
   addedIds: string[];
   setTier: (id: number, tier: Tier) => void;
+  /** Group decisions for the current trip: date options, per-person cap, vote-by. */
+  decide: TripDecide;
+  /** Date options, most available first; `everyone` when every current member can make it. */
+  rankedDates: RankedDate[];
+  /** Spots over the per-person cap, and the must-dos total against it. */
+  budgetFlags: BudgetCheck;
+  /** Date options you haven't marked yourself available for. */
+  datesAwaitingMe: number;
+  /** Propose/withdraw dates, mark yourself available, set the cap or the vote-by date. */
+  decideAction: (action: DecideAction) => Promise<boolean>;
   addSpotFromScan: (candidate: ScanCandidate, source: string) => void;
   /** Logs a split expense; false when it was refused (bad amount, pot shortfall). */
   addExpense: (label: string, amount: number, opts?: ExpenseOpts) => boolean;
@@ -298,6 +311,20 @@ interface AppStore {
   confetti: () => void;
 }
 
+/** What a refused decide action tells you (codes from engine/decide.ts). */
+const DECIDE_ERRORS: Record<string, string> = {
+  invalid_dates: 'Pick a start and an end date',
+  dates_out_of_range: 'Pick dates from today up to 3 years out',
+  dates_too_long: 'Keep each option to 60 days or less',
+  date_limit: 'Up to 6 date options per trip',
+  duplicate_dates: 'Those dates are already on the list',
+  option_not_found: 'Those dates were removed',
+  forbidden: 'Only whoever proposed those dates can remove them',
+  invalid_budget: 'Use a whole-dollar amount from 1 to 100,000',
+  invalid_deadline: 'Pick a vote-by date',
+  deadline_out_of_range: 'Pick a vote-by date from today on',
+};
+
 const Ctx = createContext<AppStore | null>(null);
 
 /** Deep-copies the seed so a session's edits never mutate the fixture module. */
@@ -367,7 +394,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [addedIds, setAddedIds] = useState<string[]>([]);
   const [apiLive, setApiLive] = useState(false);
   const [apiTripId, setApiTripId] = useState<string | null>(null);
-  const [tripMeta, setTripMeta] = useState<Trip>(() => ({ ...seed.trip }));
+  const [tripMeta, setTripMeta] = useState<Trip>(() => ({ ...seed.trip, decide: seed.seedDecide() }));
 
   /* ── scanner ──────────────────────────────────────────────── */
   const [scanText, setScanText] = useState('');
@@ -478,6 +505,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       city: data.trip.city,
       lat: data.trip.lat,
       lng: data.trip.lng,
+      decide: sanitizeDecide(data.trip.decide),
     });
     setSpots(data.spots.map((s) => ({ ...s })));
     // Server member ids are ledger keys — keep them exactly.
@@ -776,6 +804,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [meId, say]
   );
 
+  /* ── decide: dates, per-person budget, vote-by (rules in engine/decide.ts) ── */
+  const decide = useMemo(() => sanitizeDecide(tripMeta.decide), [tripMeta.decide]);
+  const decideRef = useRef(decide);
+  decideRef.current = decide;
+  const decideAction = useCallback(
+    async (action: DecideAction) => {
+      const tripId = apiTripIdRef.current;
+      if (apiLiveRef.current && tripId) {
+        try {
+          const res = await apiDecide(tripId, action);
+          if (apiTripIdRef.current === tripId) setTripMeta((t) => ({ ...t, decide: sanitizeDecide(res.decide) }));
+          return true;
+        } catch (e) {
+          say(e instanceof ApiError ? DECIDE_ERRORS[e.code] ?? 'Could not save that' : 'Could not save that');
+          return false;
+        }
+      }
+      const result = applyDecide(decideRef.current, action, meId, { newId: 'd' + nextId.current++, now: new Date() });
+      if ('error' in result) {
+        say(DECIDE_ERRORS[result.error] ?? 'Could not save that');
+        return false;
+      }
+      decideRef.current = result.decide;
+      setTripMeta((t) => ({ ...t, decide: result.decide }));
+      return true;
+    },
+    [meId, say]
+  );
+
   const addSpotFromScan = useCallback(
     (c: ScanCandidate, source: string) => {
       const tripId = apiTripIdRef.current;
@@ -866,6 +923,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   /* ── money: shared pot + splitting ────────────────────────── */
   const memberIds = useMemo(() => members.map((m) => m.id), [members]);
+  const rankedDates = useMemo(() => rankDates(decide, memberIds), [decide, memberIds]);
+  const budgetFlags = useMemo(() => budgetCheck(spots, decide.budgetPerPerson), [decide.budgetPerPerson, spots]);
+  const datesAwaitingMe = useMemo(() => datesAwaiting(decide, meId), [decide, meId]);
   const ledger = useMemo(
     () => summarizeLedger(memberIds, expenses, fund, meId),
     [memberIds, expenses, fund, meId]
@@ -1223,6 +1283,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         city: city.trim() || seed.trip.city,
         startDate: new Date().toISOString().slice(0, 10),
         expenses: [],
+        decide: emptyDecide(),
       };
       const summary: TripSummary = { id: key, name: trip.name, city: trip.city, country: trip.country, startDate: trip.startDate, days: trip.days, hiveId: hive.id };
       localTrips.current[key] = { trip, spots: [], expenses: [], fund: [], plan: null };
@@ -1431,8 +1492,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const nudges = useMemo(
-    () => buildNudges(people, { meId, tripKey: currentTripId, unvotedSpots }, peopleState.dismissed, new Date()),
-    [currentTripId, meId, people, peopleState.dismissed, unvotedSpots]
+    () =>
+      buildNudges(
+        people,
+        { meId, tripKey: currentTripId, unvotedSpots, datesAwaiting: datesAwaitingMe, voteBy: voteByState(decide.voteBy, new Date()) },
+        peopleState.dismissed,
+        new Date()
+      ),
+    [currentTripId, datesAwaitingMe, decide.voteBy, meId, people, peopleState.dismissed, unvotedSpots]
   );
 
   const personOf = useCallback((id: string) => people.people.find((p) => p.id === id), [people]);
@@ -1561,6 +1628,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       table,
       addedIds,
       setTier,
+      decide,
+      rankedDates,
+      budgetFlags,
+      datesAwaitingMe,
+      decideAction,
       addSpotFromScan,
       addExpense,
       contribute,
@@ -1632,7 +1704,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       signInWithMagic, deleteAccount, pendingInvite, joinInvite, inviteLinkFor,
       tripMeta, spots, expenses, members, fund, ledger, meId, activity, nest, table, addedIds,
       hive, currentTripId, switchTrip, createTrip, addListing, addRestaurant, setTried,
-      setTier, addSpotFromScan, addExpense, contribute, withdraw, settle, voidExpense, payHandle, setPayHandle, addMember, toggleReaction,
+      setTier, decide, rankedDates, budgetFlags, datesAwaitingMe, decideAction, addSpotFromScan, addExpense, contribute, withdraw, settle, voidExpense, payHandle, setPayHandle, addMember, toggleReaction,
       scanText, scanning, scanResult, scan,
       catFilter, tableFilter, expLabel, expAmt,
       planDays, pace, plan, building, buildStage, generate,

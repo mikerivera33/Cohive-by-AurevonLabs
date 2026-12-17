@@ -274,6 +274,56 @@ await check('spots tab: category filter narrows the list', async () => {
   await page.waitForTimeout(200);
 });
 
+await check('spots tab: When? ranks date options and marks you available', async () => {
+  await has('When?');
+  await has('2 to answer');
+  await page.getByRole('button', { name: /^I can make / }).first().click();
+  await page.waitForTimeout(300);
+  await has('Everyone can make it');
+  await has('1 to answer');
+});
+await check('spots tab: suggest dates adds an option, removable by its proposer', async () => {
+  const y = new Date().getUTCFullYear() + 1;
+  await page.getByRole('button', { name: '+ Suggest dates' }).click();
+  await page.getByLabel('From', { exact: true }).fill(`${y}-03-10`);
+  await page.getByLabel('To', { exact: true }).fill(`${y}-03-14`);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.waitForTimeout(300);
+  await has('your idea');
+  await page.getByRole('button', { name: 'Remove Mar 10 – 14' }).click();
+  await page.waitForTimeout(300);
+  if (await page.getByText('your idea').count()) throw new Error('proposed dates were not removed');
+});
+await check('vote-by: set a deadline, see the countdown, clear it', async () => {
+  const d = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+  await page.getByRole('button', { name: /Change the vote-by date/ }).click();
+  await page.getByLabel('Vote by', { exact: true }).fill(d);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.waitForTimeout(300);
+  await has('Voting closes in 5 days');
+  await page.getByRole('button', { name: /Change the vote-by date/ }).click();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await page.waitForTimeout(300);
+  await has('Set vote-by');
+});
+await check('budget: a per-person cap flags spots over it and totals the must-dos', async () => {
+  await page.getByRole('button', { name: 'Set budget' }).click();
+  await page.waitForTimeout(300);
+  await page.getByLabel('Budget per person').fill('25');
+  await page.getByRole('button', { name: 'Set cap' }).click();
+  await page.waitForTimeout(300);
+  await has('over the cap');
+  await tap('Spots');
+  await page.waitForTimeout(300);
+  if (!(await page.getByText('Over $25/person').count())) throw new Error('no spot flagged over the cap');
+  await has('over budget');
+  await page.getByRole('button', { name: 'Change', exact: true }).click();
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.waitForTimeout(300);
+  await has('No cap');
+});
+
 await check('plan tab: pace select shows its default', async () => {
   await tap('Plan');
   await page.waitForTimeout(300);
