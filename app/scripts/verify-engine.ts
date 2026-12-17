@@ -19,6 +19,18 @@ import {
 } from '../src/engine/ledger.ts';
 import type { FundEntry, LedgerExpense } from '../src/engine/ledger.ts';
 import { tripSpots, trip } from '../src/engine/seed.ts';
+import {
+  applyDecide,
+  budgetCheck,
+  dayMs,
+  datesAwaiting,
+  emptyDecide,
+  rangeLabel,
+  rankDates,
+  sanitizeDecide,
+  voteByState,
+} from '../src/engine/decide.ts';
+import type { DecideAction, TripDecide } from '../src/engine/decide.ts';
 import type { Pace, PlanVisit } from '../src/types.ts';
 
 const toMin = (hhmm: string) => {
@@ -287,6 +299,133 @@ console.log('\nledger — pot + envelopes + splitting');
     assert.deepEqual(l.transfers, []);
     assert.deepEqual(settleUp({}), []);
     assert.deepEqual(summarizeLedger([], [], [], 1).envelopes, {});
+  });
+}
+
+console.log('\ndecide — dates, per-person budget, vote by');
+{
+  const NOW = new Date('2026-12-17T15:00:00Z');
+  let n = 0;
+  const run = (st: TripDecide, a: DecideAction, actor: string | number) => applyDecide(st, a, actor, { newId: 'd' + ++n, now: NOW });
+  const must = (r: ReturnType<typeof applyDecide>) => {
+    if ('error' in r) throw new Error('unexpected ' + r.error);
+    return r.decide;
+  };
+
+  ok('proposing dates adds an option the proposer can make; dupes and limits refused', () => {
+    const a = must(run(emptyDecide(), { type: 'propose_dates', start: '2027-03-01', end: '2027-03-05' }, 1));
+    assert.equal(a.dates.length, 1);
+    assert.deepEqual(a.dateVotes[a.dates[0].id], ['1']);
+    assert.equal((run(a, { type: 'propose_dates', start: '2027-03-01', end: '2027-03-05' }, 2) as { error: string }).error, 'duplicate_dates');
+    let st = a;
+    for (let i = 2; i <= 6; i++) st = must(run(st, { type: 'propose_dates', start: `2027-04-0${i}`, end: `2027-04-0${i}` }, 1));
+    assert.equal((run(st, { type: 'propose_dates', start: '2027-05-01', end: '2027-05-02' }, 1) as { error: string }).error, 'date_limit');
+  });
+
+  ok('bad, past, reversed, too-long and impossible dates are refused', () => {
+    const e = (a: DecideAction) => (run(emptyDecide(), a, 1) as { error?: string }).error;
+    assert.equal(e({ type: 'propose_dates', start: '2027-02-31', end: '2027-03-02' }), 'invalid_dates');
+    assert.equal(e({ type: 'propose_dates', start: '2027-03-05', end: '2027-03-01' }), 'invalid_dates');
+    assert.equal(e({ type: 'propose_dates', start: '2026-12-01', end: '2026-12-03' }), 'dates_out_of_range');
+    assert.equal(e({ type: 'propose_dates', start: '2027-01-01', end: '2027-04-01' }), 'dates_too_long');
+    assert.equal(e({ type: 'propose_dates', start: '2035-01-01', end: '2035-01-02' }), 'dates_out_of_range');
+    assert.equal(e({ type: 'propose_dates', start: '<b>', end: '1' } as DecideAction), 'invalid_dates');
+    assert.equal(e({ type: 'nope' } as unknown as DecideAction), 'invalid_action');
+    assert.equal(e({ type: 'propose_dates', start: '2026-12-17', end: '2026-12-17' }), undefined, 'today is fine');
+  });
+
+  ok('availability toggles per member; only the proposer withdraws an option', () => {
+    let st = must(run(emptyDecide(), { type: 'propose_dates', start: '2027-03-01', end: '2027-03-05' }, 1));
+    const id = st.dates[0].id;
+    st = must(run(st, { type: 'toggle_date', id }, 2));
+    st = must(run(st, { type: 'toggle_date', id }, 'invite-x'));
+    assert.deepEqual(st.dateVotes[id], ['1', '2', 'invite-x']);
+    st = must(run(st, { type: 'toggle_date', id }, 2));
+    assert.deepEqual(st.dateVotes[id], ['1', 'invite-x']);
+    assert.equal((run(st, { type: 'withdraw_dates', id }, 2) as { status: number }).status, 403);
+    assert.equal((run(st, { type: 'toggle_date', id: 'missing' }, 2) as { status: number }).status, 404);
+    const gone = must(run(st, { type: 'withdraw_dates', id }, 1));
+    assert.equal(gone.dates.length, 0);
+    assert.deepEqual(gone.dateVotes, {});
+  });
+
+  ok('actions never mutate their input', () => {
+    const st = must(run(emptyDecide(), { type: 'propose_dates', start: '2027-03-01', end: '2027-03-05' }, 1));
+    const frozen = JSON.stringify(st);
+    run(st, { type: 'toggle_date', id: st.dates[0].id }, 2);
+    run(st, { type: 'set_budget', amount: 500 }, 2);
+    assert.equal(JSON.stringify(st), frozen);
+  });
+
+  ok('ranking: most available first, then earliest; only current members count', () => {
+    let st = emptyDecide();
+    st = must(run(st, { type: 'propose_dates', start: '2027-05-10', end: '2027-05-12' }, 1));
+    st = must(run(st, { type: 'propose_dates', start: '2027-05-01', end: '2027-05-03' }, 2));
+    const [late, early] = st.dates;
+    st = must(run(st, { type: 'toggle_date', id: late.id }, 3));
+    st = must(run(st, { type: 'toggle_date', id: early.id }, 'gone'));
+    const r = rankDates(st, [1, 2, 3]);
+    assert.equal(r[0].id, late.id);
+    assert.deepEqual(r[0].yes, ['1', '3']);
+    assert.deepEqual(r[1].yes, ['2'], 'a departed member no longer counts');
+    st = must(run(st, { type: 'toggle_date', id: late.id }, 2));
+    assert.equal(rankDates(st, [1, 2, 3])[0].everyone, true);
+    assert.equal(datesAwaiting(st, 3), 1);
+    assert.equal(datesAwaiting(st, 99), 2);
+  });
+
+  ok('per-person budget: whole dollars only; options over it flagged; must-dos totalled', () => {
+    assert.equal(must(run(emptyDecide(), { type: 'set_budget', amount: 600 }, 1)).budgetPerPerson, 600);
+    for (const bad of [0, -5, 12.5, NaN, 1e9, '600' as unknown as number]) {
+      assert.equal((run(emptyDecide(), { type: 'set_budget', amount: bad }, 1) as { error: string }).error, 'invalid_budget');
+    }
+    assert.equal(must(run({ ...emptyDecide(), budgetPerPerson: 9 }, { type: 'set_budget', amount: null }, 1)).budgetPerPerson, null);
+    const spots = [
+      { id: 1, cost: 40, tier: 'must' },
+      { id: 2, cost: 250, tier: 'maybe' },
+      { id: 3, cost: 120, tier: 'must' },
+      { id: 4, cost: NaN, tier: 'must' },
+    ];
+    assert.deepEqual(budgetCheck(spots, 100), { overIds: [2, 3], mustTotal: 160, mustOver: true });
+    assert.deepEqual(budgetCheck(spots, null), { overIds: [], mustTotal: 160, mustOver: false });
+    const seeded = budgetCheck(tripSpots.map((s, i) => ({ id: i + 1, cost: s.cost, tier: 'must' })), 1_000_000);
+    assert.equal(seeded.overIds.length, 0);
+  });
+
+  ok('vote-by: future or today only; reminders count whole days', () => {
+    assert.equal((run(emptyDecide(), { type: 'set_vote_by', date: '2026-12-16' }, 1) as { error: string }).error, 'deadline_out_of_range');
+    assert.equal((run(emptyDecide(), { type: 'set_vote_by', date: 'soon' }, 1) as { error: string }).error, 'invalid_deadline');
+    assert.equal(must(run(emptyDecide(), { type: 'set_vote_by', date: '2026-12-20' }, 1)).voteBy, '2026-12-20');
+    assert.deepEqual(voteByState('2026-12-17', NOW), { daysLeft: 0, closed: false, label: 'Voting closes today' });
+    assert.equal(voteByState('2026-12-18', NOW)?.label, 'Voting closes tomorrow');
+    assert.equal(voteByState('2026-12-20', NOW)?.label, 'Voting closes in 3 days');
+    assert.equal(voteByState('2026-12-01', NOW)?.closed, true);
+    assert.equal(voteByState(null, NOW), null);
+  });
+
+  ok('sanitize salvages valid parts of damaged state and never throws', () => {
+    const s = sanitizeDecide({
+      dates: [
+        { id: 'a', start: '2027-01-01', end: '2027-01-03', by: 1 },
+        { id: 'a', start: '2027-02-01', end: '2027-02-03', by: 1 },
+        { id: 'bad id!', start: '2027-01-01', end: '2027-01-03' },
+        { id: 'b', start: '2027-01-05', end: '2027-01-01' },
+        null,
+      ],
+      dateVotes: { a: [1, '1', 2, {}], ghost: [1] },
+      budgetPerPerson: 12.5,
+      voteBy: '2027-13-01',
+    });
+    assert.deepEqual(s, { dates: [{ id: 'a', start: '2027-01-01', end: '2027-01-03', by: '1' }], dateVotes: { a: ['1', '2'] }, budgetPerPerson: null, voteBy: null });
+    for (const g of [null, 1, 'x', [], { dates: 'no' }]) assert.deepEqual(sanitizeDecide(g), emptyDecide());
+    assert.ok(Number.isNaN(dayMs('2026-02-29')) && Number.isFinite(dayMs('2028-02-29')));
+  });
+
+  ok('labels read naturally', () => {
+    assert.equal(rangeLabel('2027-09-01', '2027-09-05'), 'Sep 1 – 5');
+    assert.equal(rangeLabel('2027-08-30', '2027-09-02'), 'Aug 30 – Sep 2');
+    assert.equal(rangeLabel('2026-12-30', '2027-01-02'), 'Dec 30, 2026 – Jan 2, 2027');
+    assert.equal(rangeLabel('2027-09-01', '2027-09-01'), 'Sep 1');
   });
 }
 
