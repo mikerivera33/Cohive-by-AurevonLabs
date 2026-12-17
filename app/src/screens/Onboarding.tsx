@@ -135,10 +135,8 @@ export function Onboarding() {
   const [slide, setSlide] = useState(0);
   const [hiveName, setHiveName] = useState('');
   const [hiveKind, setHiveKind] = useState(HIVE_KINDS[0]);
-  const [invitees, setInvitees] = useState([
-    { name: 'Maya', color: '#A78BFA' },
-    { name: 'Ben', color: '#34D399' },
-  ]);
+  // Starts empty: whoever is typed here is invited for real (see finishOnboarding).
+  const [invitees, setInvitees] = useState<Array<{ name: string; color: string }>>([]);
   const [newInvite, setNewInvite] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [contact, setContact] = useState('');
@@ -263,7 +261,7 @@ export function Onboarding() {
   const addInvite = () => {
     const n = newInvite.trim();
     if (!n) return;
-    setInvitees((prev) => [...prev, { name: n, color: '#60A5FA' }]);
+    setInvitees((prev) => (prev.some((m) => m.name.toLowerCase() === n.toLowerCase()) ? prev : [...prev, { name: n.slice(0, 40), color: '#60A5FA' }]));
     setNewInvite('');
   };
 
@@ -687,7 +685,7 @@ export function Onboarding() {
           <button
             type="button"
             className="press ctaBtn"
-            onClick={() => finishOnboarding(hiveName)}
+            onClick={() => finishOnboarding(hiveName, invitees.map((m) => m.name))}
             style={{ ...press(0.98), ...CTA, marginTop: 28 }}
           >
             Enter your hive

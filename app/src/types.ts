@@ -33,6 +33,16 @@ export interface Spot extends LatLng {
   votes: number;
   note: string;
   skipped?: boolean;
+  /**
+   * Who voted which tier — hive members only, keyed by member id. Optional:
+   * older servers send only the aggregate `tier`/`votes`.
+   */
+  voters?: SpotVoter[];
+}
+
+export interface SpotVoter {
+  memberId: MemberId;
+  tier: Tier;
 }
 
 export type { FundEntry, MemberId, Payer } from './engine/ledger';
@@ -100,6 +110,10 @@ export interface ActivityItem {
   who: string;
   what: string;
   when: string;
+  /** Member id of `who` when known (new rows); legacy rows match by name. */
+  whoId?: MemberId;
+  /** ISO time when known. */
+  at?: string;
 }
 
 export type ReactionEmoji = '💍' | '🪴';

@@ -44,13 +44,16 @@ jobs:
       - name: Typecheck + production build
         run: npm run build
 
-      - name: Engine property checks (46)
+      - name: Engine property checks (47)
         run: npm run verify:engine
 
-      - name: API auth, ACL, sanitize, rate limits, hives, entitlements (45)
+      - name: People layer — index, ask, For you, contacts, privacy (43)
+        run: npm run verify:people
+
+      - name: API auth, ACL, sanitize, rate limits, hives, entitlements, voters (64)
         run: npm run verify:api
 
-      - name: Postgres store — auth, invites, money concurrency, durability, hives, entitlements (16)
+      - name: Postgres store — auth, invites, money concurrency, durability, hives, entitlements, voters (22)
         run: npm run verify:pg
         env:
           DATABASE_URL: postgres://cohive:cohive@127.0.0.1:5432/cohive_test

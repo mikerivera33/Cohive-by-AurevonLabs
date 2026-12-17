@@ -39,6 +39,7 @@ import {
   sha256,
   spotFromCandidate,
   tripFromBody,
+  votersFor,
 } from './rules.mjs';
 
 const hashPassword = (password, salt = randomBytes(16).toString('hex')) => ({
@@ -455,7 +456,17 @@ export async function createPgStore(seed, { url }) {
       loadBooks(id),
     ]);
     const me = members.find((m) => m.user_id === userId);
-    return { trip: { ...tripRow(t[0]), expenses: books.expenses }, spots: spots.map((s) => s.data), members: members.map(memberRow), fund: books.fund, me: me ? me.member_id : null };
+    const { rows: votes } = await db.query('SELECT spot_id, user_id, tier FROM votes WHERE trip_id = $1', [id]);
+    const byUser = memberIdsByUser(members);
+    const withVoters = spots.map((s) => ({ ...s.data, voters: votersFor(s.data.id, votes, byUser) }));
+    return { trip: { ...tripRow(t[0]), expenses: books.expenses }, spots: withVoters, members: members.map(memberRow), fund: books.fund, me: me ? me.member_id : null };
+  }
+
+  /** user id → member id for the hive's current members (deleted accounts have no user). */
+  function memberIdsByUser(members) {
+    const map = new Map();
+    for (const m of members) if (m.user_id) map.set(m.user_id, m.member_id);
+    return map;
   }
 
   async function insertTripRow(c, t) {
@@ -524,7 +535,11 @@ export async function createPgStore(seed, { url }) {
         spot.votes = (spot.votes || 0) + 1;
       }
       await c.query('UPDATE spots SET data = $3 WHERE trip_id = $1 AND id = $2', [id, sid, JSON.stringify(spot)]);
-      return { spot: { ...spot } };
+      // Voters are computed on read, never stored in the spot row.
+      const { rows: votes } = await c.query('SELECT spot_id, user_id, tier FROM votes WHERE trip_id = $1 AND spot_id = $2', [id, sid]);
+      const { rows: trip } = await c.query('SELECT hive_id FROM trips WHERE id = $1', [id]);
+      const members = await membersOf(trip[0].hive_id, c);
+      return { spot: { ...spot, voters: votersFor(sid, votes, memberIdsByUser(members)) } };
     });
   }
 

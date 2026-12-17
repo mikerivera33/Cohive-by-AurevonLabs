@@ -68,12 +68,12 @@ await check('advance to slide 2', async () => { await tap('Continue'); await has
 await check('advance to slide 3', async () => { await tap('Continue'); await has('From shortlist'); });
 await check('create hive step', async () => { await tap('Continue'); await has('Name your'); });
 await check('hive kind chips select', async () => { await tap('Home · Nest'); });
-await check('invite step with seeded invitees', async () => {
+await check('invite step starts empty — no demo invitees', async () => {
   await page.getByPlaceholder('e.g. Tokyo Crew').fill('Tokyo Crew');
   await tap('Create hive');
   await has('Bring your');
-  await has('Maya');
-  await has('Ben');
+  const pills = await page.locator('.memberPill').count();
+  if (pills !== 0) throw new Error('expected no invitees, got ' + pills);
 });
 await check('add an invitee', async () => {
   await page.getByPlaceholder('Add by name or email').fill('Alex');
@@ -81,7 +81,7 @@ await check('add an invitee', async () => {
   await page.waitForTimeout(200);
   await has('Alex');
 });
-await check('enter the app', async () => { await tap('Enter your hive'); await has('hives are buzzing'); });
+await check('enter the app — For you shows what needs doing', async () => { await tap('Enter your hive'); await has('For you'); await has('Maya owes you'); });
 
 console.log('\nhive home');
 await check('three hive cards', async () => {
@@ -112,6 +112,87 @@ await check('Escape closes fullscreen map', async () => {
   }
 });
 await check('activity feed', () => has('Hive activity'));
+
+console.log('\npeople');
+await check('For you: at most three cards, each with Not now', async () => {
+  const cards = await page.locator('.nudgeCard').count();
+  if (cards < 1 || cards > 3) throw new Error('expected 1–3 cards, got ' + cards);
+  const nots = await page.getByRole('button', { name: /^Not now/ }).count();
+  if (nots !== cards) throw new Error('every card needs Not now');
+});
+await check('For you: Not now dismisses a card and it stays dismissed', async () => {
+  const first = page.locator('.nudgeCard').first();
+  const text = await first.innerText();
+  await first.getByRole('button', { name: /^Not now/ }).click();
+  await page.waitForTimeout(450);
+  const line = text.split('\n')[0];
+  const again = await page.locator('.nudgeCard').filter({ hasText: line }).count();
+  if (again) throw new Error('dismissed card came back: ' + line);
+});
+await check('People switch: ask "who owes me" lists Maya and Ben', async () => {
+  await page.getByRole('button', { name: 'People', exact: true }).click();
+  await page.waitForTimeout(250);
+  await page.getByLabel('Ask who you know').fill('who owes me');
+  await page.waitForTimeout(300);
+  await has('2 people');
+  await has('Owes you $');
+});
+await check('People chips: Not joined yet is a toggle with aria-pressed', async () => {
+  const chip = page.getByRole('button', { name: 'Not joined yet', exact: true });
+  await chip.click();
+  if ((await chip.getAttribute('aria-pressed')) !== 'true') throw new Error('chip not pressed');
+  await chip.click();
+});
+await check('Person sheet: sourced facts, private note never on the card', async () => {
+  await page.getByLabel('Ask who you know').fill('maya');
+  await page.waitForTimeout(250);
+  await page.locator('ul .listRow').filter({ hasText: 'Maya' }).first().click();
+  await page.waitForTimeout(500);
+  const sheet = page.getByRole('dialog', { name: 'Maya' });
+  if (!(await sheet.count())) throw new Error('person sheet did not open');
+  await sheet.getByText('What you share').waitFor();
+  if (!(await sheet.getByText('From your hive').count())) throw new Error('no source labels');
+  await sheet.getByText('owes you').first().waitFor();
+  await sheet.getByLabel('Note').fill('Allergic to shellfish');
+  await sheet.getByLabel('How you met').fill('College');
+  await sheet.getByLabel('How you met').blur();
+  await page.waitForTimeout(200);
+  const card = await sheet.getByLabel('Card preview').innerText();
+  if (/shellfish|College/.test(card)) throw new Error('private note leaked into the share card');
+  if (!card.startsWith('Maya')) throw new Error('card should lead with the name');
+  if (!(await sheet.getByText('Only on this phone').count())) throw new Error('note not labelled as device-only');
+});
+await check('Person sheet: Escape closes and focus returns', async () => {
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  if (await page.getByRole('dialog', { name: 'Maya' }).count()) throw new Error('sheet still open');
+});
+await check('Import: paste a contact — nobody notified, findable by company', async () => {
+  await page.getByLabel('Ask who you know').fill('');
+  await page.getByRole('button', { name: '+ Add people' }).click();
+  await page.waitForTimeout(400);
+  await has('Nobody is notified');
+  await page.getByLabel('Paste names, a CSV or vCard').fill('Priya Shah, priya@stripe.com, Stripe, Austin');
+  await page.getByRole('button', { name: 'Add from paste' }).click();
+  await page.waitForTimeout(400);
+  await has('1 added');
+  await page.getByLabel('Ask who you know').fill('who do I know at Stripe');
+  await page.waitForTimeout(300);
+  await has('Priya Shah');
+  await has('1 person');
+});
+await check('Hive activity names open the person', async () => {
+  await page.getByLabel('Ask who you know').fill('');
+  await page.getByRole('button', { name: 'Plans', exact: true }).click();
+  await page.waitForTimeout(250);
+  await page.getByRole('button', { name: 'Open Ben' }).first().click();
+  await page.waitForTimeout(450);
+  if (!(await page.getByRole('dialog', { name: 'Ben' }).count())) throw new Error('Ben sheet did not open');
+  // Tap the scrim above the sheet, as a person would.
+  await page.getByRole('button', { name: 'Close person' }).click({ position: { x: 200, y: 20 } });
+  await page.waitForTimeout(300);
+  if (await page.getByRole('dialog', { name: 'Ben' }).count()) throw new Error('scrim tap did not close');
+});
 await check('home: trips row shows the current trip', async () => {
   await has('Your trips');
   const n = await page.getByRole('button', { name: 'Tokyo Adventure', exact: true }).count();
@@ -415,17 +496,30 @@ await check('you tab: payout handle validates and saves', async () => {
   await page.waitForTimeout(300);
   await has('Payout handle saved');
 });
+await check('you tab: People & privacy counts what is on this phone and deletes it after asking', async () => {
+  await has('People & privacy');
+  // Alex (typed during onboarding, offline) + Priya (pasted).
+  await has('2 contacts');
+  await has('1 private note');
+  let asked = '';
+  page.once('dialog', (d) => { asked = d.message(); void d.accept(); });
+  await page.getByRole('button', { name: /Delete all people data on this phone/ }).click();
+  await page.waitForTimeout(300);
+  if (!/Delete 2 contacts and 1 note/.test(asked)) throw new Error('confirm text was: ' + asked);
+  await has('People data removed from this phone');
+  await has('No people data on this phone');
+});
 await check('you tab: all 21 accounts are listed', async () => {
   const names = ['Airbnb', 'Hotels.com', 'Expedia', 'Priceline', 'Uber', 'Resy',
     'American — AAdvantage', 'United Airlines', 'Delta Air Lines', 'Southwest Airlines', 'Frontier Airlines',
     'X', 'TikTok', 'Instagram', 'Threads', 'YouTube', 'Pinterest', 'VSCO', 'Snapchat', 'LinkedIn', 'Facebook'];
   for (const n of names) {
-    const c = await page.locator('.listRow').filter({ hasText: n }).count();
+    const c = await page.locator('.acctRow').filter({ hasText: n }).count();
     if (c === 0) throw new Error('missing account row: ' + n);
   }
 });
 await check('you tab: connections unlocked at $4.99 — connect then disconnect', async () => {
-  const rows = page.locator('.listRow');
+  const rows = page.locator('.acctRow');
   const total = await rows.count();
   let connected = 0;
   for (let i = 0; i < total; i++) {
@@ -499,7 +593,7 @@ await check('skip returns to the app on the tab you left', async () => {
   await has('Replay welcome tour');
   await page.getByRole('button', { name: /Hive/ }).last().click();
   await page.waitForTimeout(400);
-  await has('hives are buzzing');
+  await has('For you');
 });
 
 console.log('\ndeep flows');

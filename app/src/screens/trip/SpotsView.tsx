@@ -31,6 +31,8 @@ export function SpotsView() {
         ))}
       </div>
 
+      <p style={{ fontSize: 11.5, color: 'var(--soft)', margin: '0 0 10px' }}>Your hive can see how you voted.</p>
+
       {visible.map((s) => (
         <Reveal
           key={s.id}

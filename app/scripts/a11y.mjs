@@ -67,6 +67,27 @@ console.log('\napp — dark');
 await page.goto(BASE + '/?start=app', { waitUntil: 'networkidle' });
 await page.waitForTimeout(700);
 await scan('hive home');
+// People layer: the Ask view, a person, and the import sheet.
+const peopleScreens = async (suffix) => {
+  await page.getByRole('button', { name: 'People', exact: true }).click();
+  await page.waitForTimeout(400);
+  await scan('people' + suffix);
+  await page.getByRole('button', { name: 'Who owes me', exact: true }).click();
+  await page.waitForTimeout(300);
+  await page.locator('ul .listRow').first().click();
+  await page.waitForTimeout(600);
+  await scan('person sheet' + suffix);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: '+ Add people' }).click();
+  await page.waitForTimeout(600);
+  await scan('import sheet' + suffix);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Plans', exact: true }).click();
+  await page.waitForTimeout(300);
+};
+await peopleScreens('');
 await page.getByRole('button', { name: 'Open fullscreen map of all saved places' }).first().click();
 await page.waitForTimeout(500);
 await scan('fullscreen map');
@@ -96,6 +117,7 @@ await page.getByLabel('Toggle theme').click();
 await page.waitForTimeout(400);
 await tab('Hive');
 await scan('hive home (light)');
+await peopleScreens(' (light)');
 await tab('You');
 await scan('you (light)');
 

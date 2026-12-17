@@ -44,6 +44,7 @@ import {
   sha256,
   spotFromCandidate,
   tripFromBody,
+  votersFor,
 } from './rules.mjs';
 
 const FREE_TRIP_LIMIT = LIMITS.FREE_TRIPS_PER_HIVE;
@@ -526,13 +527,26 @@ export function createStore(seed = null, options = {}) {
     return [...trips.values()].filter((t) => isHiveMember(t.hiveId, userId)).map(tripSummary);
   }
 
+  /** user id → member id for the hive's current members (deleted accounts have no user). */
+  function memberIdsByUser(hiveId) {
+    const map = new Map();
+    for (const m of membersOf(hiveId)) if (m.userId) map.set(m.userId, m.memberId);
+    return map;
+  }
+
+  /** A spot as members see it: the stored row plus who voted what (computed, never stored). */
+  function spotWithVoters(tripId, spot, byUser) {
+    return { ...spot, voters: votersFor(spot.id, votesByTrip.get(String(tripId)) || [], byUser) };
+  }
+
   function getTrip(tripId, userId) {
     const denied = requireMember(tripId, userId);
     if (denied) return denied;
     const trip = trips.get(String(tripId));
+    const byUser = memberIdsByUser(trip.hiveId);
     return {
       trip: { ...trip, expenses: getFund(tripId, userId).expenses },
-      spots: (spotsByTrip.get(String(tripId)) || []).map((s) => ({ ...s })),
+      spots: (spotsByTrip.get(String(tripId)) || []).map((s) => spotWithVoters(tripId, s, byUser)),
       members: membersOf(trip.hiveId).map(shapeMember),
       fund: getFund(tripId, userId).fund,
       me: memberIdFor(trip.hiveId, userId),
@@ -593,7 +607,7 @@ export function createStore(seed = null, options = {}) {
       spot.votes = (spot.votes || 0) + 1;
     }
     schedulePersist();
-    return { spot: { ...spot } };
+    return { spot: spotWithVoters(tripId, spot, memberIdsByUser(trips.get(String(tripId)).hiveId)) };
   }
 
   function addSpot(tripId, userId, candidate, source) {

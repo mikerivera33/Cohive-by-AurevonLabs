@@ -98,6 +98,25 @@ export function isRetiredSlot(member) {
   return !userId && member.name === DELETED_MEMBER_NAME;
 }
 
+/**
+ * Who voted what on a spot, keyed by hive member id (the ledger key) — never a
+ * user id. `memberIdByUser` maps the hive's current users to their member ids,
+ * so votes from anyone no longer in the hive (a deleted account) drop out.
+ * Accepts memory-store ({ spotId, userId }) and Postgres ({ spot_id, user_id }) rows.
+ * Sorted for a stable response.
+ */
+export function votersFor(spotId, votes, memberIdByUser) {
+  const out = [];
+  for (const v of votes) {
+    if (Number(v.spotId ?? v.spot_id) !== Number(spotId)) continue;
+    const memberId = memberIdByUser.get(v.userId ?? v.user_id);
+    if (memberId === undefined || memberId === null) continue;
+    if (!TIERS.has(v.tier)) continue;
+    out.push({ memberId, tier: v.tier });
+  }
+  return out.sort((a, b) => (String(a.memberId) < String(b.memberId) ? -1 : String(a.memberId) > String(b.memberId) ? 1 : 0));
+}
+
 /** Normalise a scanner candidate into a stored spot, or return `{ error }`. */
 export function spotFromCandidate(candidate, source, id) {
   if (!candidate || typeof candidate !== 'object' || typeof candidate.name !== 'string') {

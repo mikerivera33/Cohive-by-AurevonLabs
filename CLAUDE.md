@@ -18,10 +18,11 @@ npm install
 npm run dev            # http://localhost:5173
 npm run build          # tsc --noEmit + vite build
 npm run verify:engine  # 47 engine property checks (itinerary + money ledger)
-npm run verify:api     # 57 API checks on the memory store (auth, identity hardening, ACL, money, invites, magic links, hives, entitlements)
-npm run verify:pg      # 20 checks against a real Postgres (needs DATABASE_URL) — concurrency, durability, hives, entitlements
+npm run verify:people  # 43 People-layer checks (index, ask, For you, contact import, privacy boundaries)
+npm run verify:api     # 64 API checks on the memory store (auth, identity hardening, ACL, money, invites, magic links, hives, entitlements, voters)
+npm run verify:pg      # 22 checks against a real Postgres (needs DATABASE_URL) — concurrency, durability, hives, entitlements, voters
 npm run stress:engine  # seeded fuzz: 300 trips + 2,000 scanner inputs
-npm run smoke          # 80-check browser walkthrough (needs Playwright — see app/README.md)
+npm run smoke          # 89-check browser walkthrough (needs Playwright — see app/README.md)
 npm run e2e:payments   # 21-check payments walkthrough on an iPhone viewport (pot, tiers, booking gate, iOS tap targets)
 npm run stress         # browser endurance: heap/node/listener tracking, floods, spam
 npm run a11y           # axe audit, all screens, both themes — must stay clean
@@ -58,6 +59,15 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus `npm audit`
   adds in-app booking; Platinum $129 lifetime. Any paid plan generates a
   permanent, non-expirable referral code (10% commission, paid only when the
   referred signup buys a paid plan).
+- **People layer** (`app/src/engine/people/`, Orbit-style): a pure, derived index of the people
+  you plan with — never persisted. Facts come from the hive (members, `spot.voters`, Nest
+  reactions, pot, ledger transfers) or from the device-only `cohive:people` record (contacts,
+  private notes); every fact is labelled with its origin. Rules: money facts come only from
+  `summarizeLedger` and must add up to your own balance; same-named people in one hive are
+  never merged; a "separate" choice always wins; share cards never include notes or contact
+  details; contact import is Free and nobody is notified. Server `voters` are computed on read,
+  keyed by member id (never user id), and drop deleted accounts — shared helper `votersFor` in
+  `server/rules.mjs`. Keep `verify:people` green when touching any of it.
 - **Tests**: keep `npm run verify:engine` and the smoke suite green; the smoke
   suite fails on any browser console error. Map tile CDNs may be unreachable in
   sandboxes — the map checks assert Leaflet init + marker pins, not painted tiles.

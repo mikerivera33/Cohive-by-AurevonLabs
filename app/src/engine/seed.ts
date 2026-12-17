@@ -14,6 +14,7 @@ import type {
   Member,
   Restaurant,
   Spot,
+  SpotVoter,
   Tier,
   Trip,
 } from '../types';
@@ -127,6 +128,18 @@ export const trip: Trip = {
     { id: 3, label: '72h metro passes ×3', category: 'transport', amount: 45 },
   ],
 };
+
+/**
+ * Who voted what — fixture voters for the offline demo (memberIds). You (1)
+ * haven't voted yet, so "For you" has votes to ask for.
+ */
+const SEED_VOTERS: Record<string, SpotVoter[]> = {
+  'teamLab Planets': [{ memberId: 2, tier: 'must' }, { memberId: 3, tier: 'must' }],
+  'Senso-ji Temple': [{ memberId: 2, tier: 'must' }],
+  'Tsukiji Outer Market': [{ memberId: 3, tier: 'must' }],
+  'Shibuya Crossing': [{ memberId: 3, tier: 'maybe' }],
+};
+for (const s of tripSpots) if (SEED_VOTERS[s.name]) s.voters = SEED_VOTERS[s.name].map((v) => ({ ...v }));
 
 /** Where the Tokyo maps centre — deliberately the city centroid, not the trip's own point. */
 export const TOKYO_CENTER: [number, number] = [35.6762, 139.7503];

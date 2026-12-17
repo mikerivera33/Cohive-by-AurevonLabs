@@ -3,6 +3,8 @@ import { useEffect, useRef } from 'react';
 import { AppHeader } from './components/AppHeader';
 import { DeviceFrame } from './components/DeviceFrame';
 import { PricingSheet } from './components/PricingSheet';
+import { ImportSheet } from './components/people/ImportSheet';
+import { PersonSheet } from './components/people/PersonSheet';
 import { TabBar } from './components/TabBar';
 import { Toast } from './components/Toast';
 import { HomeTab } from './screens/HomeTab';
@@ -86,6 +88,8 @@ function Shell() {
 
             <TabBar />
             <PricingSheet />
+            <PersonSheet />
+            <ImportSheet />
             <Toast message={toast} />
           </>
         )}

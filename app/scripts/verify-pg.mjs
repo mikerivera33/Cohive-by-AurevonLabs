@@ -218,6 +218,13 @@ await aok('votes, spots and scan work on the Postgres store', async () => {
   const v = await call('POST', '/api/trips/' + magicTrip + '/votes', { spotId: 1, tier: 'must' }, bo.token);
   assert.equal(v.status, 200);
   assert.equal(v.data.spot.tier, 'must');
+  // Parity with the memory store: voters by member id, on the vote and on read.
+  const boMe = (await call('GET', '/api/trips/' + magicTrip, undefined, bo.token)).data.me;
+  assert.deepEqual(v.data.spot.voters.find((x) => String(x.memberId) === String(boMe)), { memberId: boMe, tier: 'must' });
+  const seenByAda = await call('GET', '/api/trips/' + magicTrip, undefined, ada.token);
+  const spot1 = seenByAda.data.spots.find((x) => x.id === 1);
+  assert.ok(spot1.voters.some((x) => String(x.memberId) === String(boMe) && x.tier === 'must'), 'another member sees the vote');
+  for (const sp of seenByAda.data.spots) for (const x of sp.voters) assert.ok(seenByAda.data.members.some((m) => String(m.id) === String(x.memberId)));
   const s = await call('POST', '/api/trips/' + magicTrip + '/spots', { candidate: { name: '<b>Ramen</b> alley', lat: 999, lng: -999, category: 'food' }, source: 'test' }, ada.token);
   assert.equal(s.status, 201);
   assert.equal(s.data.spot.name, 'Ramen alley');

@@ -20,6 +20,12 @@ import {
 } from '../engine/ledger';
 import type { LedgerSummary, Transfer } from '../engine/ledger';
 import * as seed from '../engine/seed';
+import { buildPeopleIndex } from '../engine/people/index';
+import { buildNudges } from '../engine/people/nudges';
+import { mergeContacts, parseContacts } from '../engine/people/contacts';
+import { emptyPeopleState, isPeopleStateLike, sanitizePeopleState, STATE_LIMITS } from '../engine/people/state';
+import type { QueryVocab } from '../engine/people/query';
+import type { Nudge, PeopleIndex, PeopleSources, PeopleState, Person } from '../engine/people/types';
 import {
   ApiError,
   apiAcceptInvite,
@@ -114,10 +120,14 @@ export interface ExpenseOpts {
 const sameId = (a: MemberId, b: MemberId) => String(a) === String(b);
 /** How often a live client asks the hive whether anyone else changed something. */
 const LIVE_POLL_MS = 8000;
+/** Referral codes look like MIKE-K7Q210 (name prefix, 4 random, the 10% marker). */
+const isRefCode = (v: unknown): v is string => typeof v === 'string' && /^[A-Z]{2,4}-[A-Z0-9]{4}10$/.test(v);
 const isTier = (v: unknown): v is PlanTier =>
   v === 'Free' || v === 'Cohive+' || v === 'Cohive+ Annual' || v === 'Platinum';
 
-function prependActivity(prev: ActivityItem[], item: ActivityItem): ActivityItem[] {
+function prependActivity(prev: ActivityItem[], raw: ActivityItem): ActivityItem[] {
+  // New rows carry a real time so People can say "since March", not "just now".
+  const item = raw.at ? raw : { ...raw, at: new Date().toISOString() };
   return [item, ...prev].slice(0, ACTIVITY_CAP);
 }
 
@@ -133,7 +143,8 @@ interface AppStore {
 
   /* onboarding */
   onboarded: boolean;
-  finishOnboarding: (hiveName?: string) => void;
+  /** Finish the welcome tour; names typed on the invite step join the hive as pending invites. */
+  finishOnboarding: (hiveName?: string, invitees?: string[]) => void;
   replayOnboarding: () => void;
   /** Creates a real API session when the backend is up; no-ops offline. */
   authenticate: (
@@ -147,8 +158,8 @@ interface AppStore {
    * back a dev link and the session is open; 'offline' = no API, use the demo path.
    */
   signInWithMagic: (email: string, name?: string) => Promise<'sent' | 'signed-in' | 'offline'>;
-  /** Permanently delete the signed-in account (App Store + GDPR requirement). */
-  deleteAccount: () => Promise<void>;
+  /** Permanently delete the signed-in account (App Store + GDPR requirement). `keepPeople` leaves this phone's People record. */
+  deleteAccount: (opts?: { keepPeople?: boolean }) => Promise<void>;
   /** Invite code captured from a `?invite=` link, waiting for a live session. */
   pendingInvite: string;
   joinInvite: (code: string) => Promise<void>;
@@ -248,6 +259,35 @@ interface AppStore {
   toggleLink: (name: string) => void;
   connectionsUnlocked: boolean;
   bookingUnlocked: boolean;
+
+  /* people — derived from the hive, plus a device-only record (notes, contacts) */
+  people: PeopleIndex;
+  peopleVocab: QueryVocab;
+  /** "For you": at most a few ranked nudges, minus the dismissed ones. */
+  nudges: Nudge[];
+  peopleState: PeopleState;
+  personOf: (id: string) => Person | undefined;
+  /** The person for a hive member id, when they're in the index. */
+  personForMember: (memberId: MemberId) => Person | undefined;
+  personSheet: string | null;
+  importOpen: boolean;
+  setImportOpen: (open: boolean) => void;
+  openPerson: (personId: string) => void;
+  closePerson: () => void;
+  setPersonNote: (anchor: string, note: { note?: string; howMet?: string }) => void;
+  /** Paste/vCard/CSV import; returns how many were added and updated. */
+  importContacts: (raw: string) => { added: number; updated: number; skipped: number; truncated: boolean };
+  removeContact: (contactId: string) => void;
+  /** These two records are different people — never merge them again. */
+  splitPeople: (a: string, b: string) => void;
+  dismissNudge: (id: string) => void;
+  /** Remove every note, contact and dismissal kept on this phone. */
+  clearPeople: () => void;
+  /** People section of Home: Plans or People. */
+  homeMode: 'plans' | 'people';
+  setHomeMode: (m: 'plans' | 'people') => void;
+  /** Spots in the current trip the crew voted on and you haven't. */
+  unvotedSpots: number;
 
   /* chrome */
   toast: string;
@@ -356,6 +396,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => save('planTier', planTier), [planTier]);
   useEffect(() => save('refCode', refCode), [refCode]);
   useEffect(() => save('linked', linked), [linked]);
+
+  /* ── people (device-only record; the index itself is derived, never stored) ── */
+  const [peopleState, setPeopleState] = useState<PeopleState>(() =>
+    sanitizePeopleState(load<unknown>('people', null, isPeopleStateLike))
+  );
+  useEffect(() => save('people', peopleState), [peopleState]);
+  const [personSheet, setPersonSheet] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [homeMode, setHomeMode] = useState<'plans' | 'people'>('plans');
+  // `?ref=CODE` from a paid member's invite link rides along until sign-in.
+  const [pendingRef, setPendingRef] = useState<string>(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('ref');
+    return isRefCode(fromUrl) ? fromUrl : load('pendingRef', '', isRefCode);
+  });
+  useEffect(() => save('pendingRef', pendingRef), [pendingRef]);
 
   /* ── chrome ───────────────────────────────────────────────── */
   const [toast, setToast] = useState('');
@@ -530,7 +585,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (email: string, name?: string): Promise<'sent' | 'signed-in' | 'offline'> => {
       if (!(await apiHealthy())) return 'offline';
       try {
-        const r = await apiMagicRequest(email, name);
+        const r = await apiMagicRequest(email, name, pendingRef || undefined);
+        // The server holds the code with the magic link now; it's spent here.
+        setPendingRef('');
         if (!r.devLink) return 'sent';
         // No mail provider on this host: the API hands the link straight back.
         const token = new URL(r.devLink).searchParams.get('token') || '';
@@ -544,7 +601,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return 'offline';
       }
     },
-    [hydrateFromApi, say]
+    [hydrateFromApi, pendingRef, say]
   );
 
   const joinInvite = useCallback(
@@ -580,21 +637,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return null;
       }
       const key = memberId === undefined ? '*' : String(memberId);
-      if (inviteLinks[key]) return inviteLinks[key];
+      // Paid members' links carry their permanent referral code (10% when the invitee buys a plan).
+      const withRef = (url: string) => {
+        if (planTier === 'Free' || !isRefCode(refCode)) return url;
+        try {
+          const u = new URL(url);
+          u.searchParams.set('ref', refCode);
+          return u.toString();
+        } catch {
+          return url;
+        }
+      };
+      if (inviteLinks[key]) return withRef(inviteLinks[key]);
       try {
         // A hive-wide link should admit the whole crew, not just the first tap.
         const { url } = await apiCreateInvite(tripId, memberId === undefined ? { maxUses: 50 } : { memberId });
         setInviteLinks((prev) => ({ ...prev, [key]: url }));
-        return url;
+        return withRef(url);
       } catch (e) {
         say(e instanceof ApiError && e.code === 'already_joined' ? 'They already joined' : 'Could not create invite link');
         return null;
       }
     },
-    [inviteLinks, say]
+    [inviteLinks, planTier, refCode, say]
   );
 
-  const deleteAccount = useCallback(async () => {
+  const deleteAccount = useCallback(async (opts: { keepPeople?: boolean } = {}) => {
     try {
       await apiDeleteAccount();
     } catch {
@@ -603,6 +671,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     // Everything about this person is gone server-side; start the app clean.
     save('pendingInvite', '');
+    save('pendingRef', '');
+    if (!opts.keepPeople) save('people', emptyPeopleState());
     window.location.assign(window.location.pathname + '?start=onboarding');
   }, [say]);
 
@@ -684,23 +754,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return;
       }
       setSpots((prev) =>
-        prev.map((sp) =>
-          sp.id === id
-            ? {
-                ...sp,
-                // Tapping the active tier clears it; the vote already cast stands.
-                tier: sp.tier === tier ? null : tier,
-                votes: sp.tier === tier ? sp.votes : sp.votes + 1,
-              }
-            : sp
-        )
+        prev.map((sp) => {
+          if (sp.id !== id) return sp;
+          const clearing = sp.tier === tier;
+          // Who voted what — so People can answer "who hasn't voted".
+          const others = (sp.voters ?? []).filter((v) => !sameId(v.memberId, meId));
+          return {
+            ...sp,
+            // Tapping the active tier clears it; the vote already cast stands.
+            tier: clearing ? null : tier,
+            votes: clearing ? sp.votes : sp.votes + 1,
+            voters: clearing ? others : [...others, { memberId: meId, tier }],
+          };
+        })
       );
       if (tier === 'must') {
         fireConfetti();
         say('Locked in as a must-do ★');
       }
     },
-    [say]
+    [meId, say]
   );
 
   const addSpotFromScan = useCallback(
@@ -1035,7 +1108,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })();
         return;
       }
-      setMembers((prev) => [...prev, { id: Date.now(), name, color: '#60A5FA' }]);
+      // `invite-` ids mark a placeholder until they join — the same id stays theirs after.
+      setMembers((prev) => [...prev, { id: 'invite-' + Date.now().toString(36) + (nextId.current++).toString(36), name, color: '#60A5FA' }]);
       setActivity((prev) =>
         prependActivity(prev, {
           who: 'You',
@@ -1323,15 +1397,130 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [say]
   );
 
-  const finishOnboarding = useCallback(
-    (hiveName?: string) => {
-      setOnboarded(true);
-      if (hiveName !== undefined) say('Welcome to ' + (hiveName.trim() || 'your hive'));
-    },
-    [say]
+  const replayOnboarding = useCallback(() => setOnboarded(false), []);
+
+  /* ── people: derived index + device-only record ─────────────── */
+  const peopleSources = useMemo<PeopleSources>(() => {
+    const trips: PeopleSources['trips'] = [
+      { key: currentTripId, hiveId: hive.id, name: tripMeta.name, city: tripMeta.city, startDate: tripMeta.startDate, members, spots, expenses, fund },
+    ];
+    // Offline, the other trips of this hive live in the stash; live, only the open trip is loaded.
+    if (!apiLive) {
+      for (const t of hive.trips) {
+        const stash = t.id === currentTripId ? null : localTrips.current[t.id];
+        if (stash) trips.push({ key: t.id, hiveId: hive.id, name: stash.trip.name, city: stash.trip.city, startDate: stash.trip.startDate, members, spots: stash.spots, expenses: stash.expenses, fund: stash.fund });
+      }
+    }
+    return { meIds: [meId], hives: [{ id: hive.id, name: hive.name, members, nest, table }], trips, activity };
+  }, [activity, apiLive, currentTripId, expenses, fund, hive.id, hive.name, hive.trips, meId, members, nest, spots, table, tripMeta]);
+
+  const people = useMemo(() => buildPeopleIndex(peopleSources, peopleState, new Date()), [peopleSources, peopleState]);
+
+  const peopleVocab = useMemo<QueryVocab>(
+    () => ({
+      trips: peopleSources.trips.map((t) => ({ key: t.key, name: t.name, city: t.city })),
+      hives: peopleSources.hives.map((h) => ({ id: h.id, name: h.name })),
+      votingTrips: peopleSources.trips.filter((t) => t.spots.some((sp) => (sp.voters ?? []).length > 0)).map((t) => t.key),
+    }),
+    [peopleSources]
   );
 
-  const replayOnboarding = useCallback(() => setOnboarded(false), []);
+  const unvotedSpots = useMemo(
+    () => spots.filter((sp) => (sp.voters ?? []).length > 0 && !(sp.voters ?? []).some((v) => sameId(v.memberId, meId))).length,
+    [meId, spots]
+  );
+
+  const nudges = useMemo(
+    () => buildNudges(people, { meId, tripKey: currentTripId, unvotedSpots }, peopleState.dismissed, new Date()),
+    [currentTripId, meId, people, peopleState.dismissed, unvotedSpots]
+  );
+
+  const personOf = useCallback((id: string) => people.people.find((p) => p.id === id), [people]);
+  const personForMember = useCallback(
+    (memberId: MemberId) => {
+      const root = people.byAnchor['m:' + String(memberId)];
+      return root ? people.people.find((p) => p.id === root) : undefined;
+    },
+    [people]
+  );
+  const openPerson = useCallback((id: string) => setPersonSheet(id), []);
+  const closePerson = useCallback(() => setPersonSheet(null), []);
+
+  const setPersonNote = useCallback((anchor: string, patch: { note?: string; howMet?: string }) => {
+    if (!/^[mc]:[A-Za-z0-9_.-]{1,80}$/.test(anchor)) return;
+    setPeopleState((prev) => {
+      const cur = prev.notes[anchor] ?? { note: '', howMet: '', updatedAt: '' };
+      const note = patch.note === undefined ? cur.note : sanitizeImportText(patch.note).slice(0, STATE_LIMITS.note);
+      const howMet = patch.howMet === undefined ? cur.howMet : sanitizeImportText(patch.howMet).slice(0, STATE_LIMITS.howMet);
+      const notes = { ...prev.notes };
+      if (!note && !howMet) delete notes[anchor];
+      else notes[anchor] = { note, howMet, updatedAt: new Date().toISOString() };
+      // Keep the newest entries when the cap is hit.
+      const keys = Object.keys(notes);
+      if (keys.length > STATE_LIMITS.notes) {
+        keys.sort((a, b) => notes[a].updatedAt.localeCompare(notes[b].updatedAt));
+        for (const k of keys.slice(0, keys.length - STATE_LIMITS.notes)) delete notes[k];
+      }
+      return { ...prev, notes };
+    });
+  }, []);
+
+  const importContacts = useCallback(
+    (raw: string) => {
+      const parsed = parseContacts(raw, new Date().toISOString());
+      const merged = mergeContacts(peopleState.contacts, parsed.contacts);
+      setPeopleState((prev) => ({ ...prev, contacts: mergeContacts(prev.contacts, parsed.contacts).contacts }));
+      return { added: merged.added, updated: merged.updated, skipped: parsed.skipped + merged.dropped, truncated: parsed.truncated };
+    },
+    [peopleState.contacts]
+  );
+
+  const removeContact = useCallback((contactId: string) => {
+    setPeopleState((prev) => {
+      const notes = { ...prev.notes };
+      delete notes['c:' + contactId];
+      return {
+        ...prev,
+        notes,
+        contacts: prev.contacts.filter((c) => c.id !== contactId),
+        overrides: prev.overrides.filter((o) => o.a !== 'c:' + contactId && o.b !== 'c:' + contactId),
+      };
+    });
+  }, []);
+
+  const splitPeople = useCallback((a: string, b: string) => {
+    if (a === b) return;
+    setPeopleState((prev) => ({
+      ...prev,
+      overrides: [...prev.overrides.filter((o) => !((o.a === a && o.b === b) || (o.a === b && o.b === a))), { a, b, op: 'split' as const }].slice(-STATE_LIMITS.overrides),
+    }));
+  }, []);
+
+  const dismissNudge = useCallback((id: string) => {
+    setPeopleState((prev) =>
+      prev.dismissed.includes(id) ? prev : { ...prev, dismissed: [...prev.dismissed, id].slice(-STATE_LIMITS.dismissed) }
+    );
+  }, []);
+
+  const clearPeople = useCallback(() => {
+    setPeopleState(emptyPeopleState());
+    setPersonSheet(null);
+  }, []);
+
+  const finishOnboarding = useCallback(
+    (hiveName?: string, invitees: string[] = []) => {
+      setOnboarded(true);
+      // The names typed on the invite step become real pending invites.
+      // Signed in: real pending invites in the hive. Offline the hive is the demo
+      // one, whose money is split across its members — so the names wait in
+      // People on this phone instead, each one tap from an invite link.
+      const names = [...new Set(invitees.map((n) => sanitizeImportText(n).slice(0, 40).trim()).filter(Boolean))].slice(0, 12);
+      if (apiLiveRef.current) for (const n of names) addMember(n);
+      else if (names.length) importContacts(names.join('\n'));
+      if (hiveName !== undefined) say('Welcome to ' + (hiveName.trim() || 'your hive'));
+    },
+    [addMember, importContacts, say]
+  );
 
   const value = useMemo<AppStore>(
     () => ({
@@ -1417,6 +1606,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
       openPricing: () => setPricingOpen(true),
       closePricing: () => setPricingOpen(false),
       confetti: fireConfetti,
+      people,
+      peopleVocab,
+      nudges,
+      peopleState,
+      personOf,
+      personForMember,
+      personSheet,
+      importOpen,
+      setImportOpen,
+      openPerson,
+      closePerson,
+      setPersonNote,
+      importContacts,
+      removeContact,
+      splitPeople,
+      dismissNudge,
+      clearPeople,
+      homeMode,
+      setHomeMode,
+      unvotedSpots,
     }),
     [
       light, onboarded, finishOnboarding, replayOnboarding, authenticate, acceptHandoff, apiLive, tab, tripView,
@@ -1429,6 +1638,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       planDays, pace, plan, building, buildStage, generate,
       planTier, refCode, linked, purchase, toggleLink,
       toast, say, pricingOpen,
+      people, peopleVocab, nudges, peopleState, personOf, personForMember, personSheet, importOpen, openPerson, closePerson,
+      setPersonNote, importContacts, removeContact, splitPeople, dismissNudge, clearPeople, homeMode, unvotedSpots,
     ]
   );
 
