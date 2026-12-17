@@ -10,7 +10,7 @@
  */
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
-import { isValidAmount, potShortfalls, toCents, withdrawable } from './engine-bundle.mjs';
+import { applyDecide, isValidAmount, potShortfalls, sanitizeDecide, toCents, withdrawable } from './engine-bundle.mjs';
 import { defaultPersistPath, loadSnapshot, saveSnapshot } from './persist.mjs';
 import {
   INVITE_CODE_RE,
@@ -185,6 +185,7 @@ export function createStore(seed = null, options = {}) {
         t.hiveId = tripId;
         if (!hives.has(tripId)) hives.set(tripId, { id: tripId, name: t.name, ownerId: t.ownerId || null, createdAt: now() });
       }
+      t.decide = sanitizeDecide(t.decide);
       trips.set(tripId, t);
     }
     for (const [k, v] of Object.entries(snap.memberships || {})) {
@@ -545,7 +546,7 @@ export function createStore(seed = null, options = {}) {
     const trip = trips.get(String(tripId));
     const byUser = memberIdsByUser(trip.hiveId);
     return {
-      trip: { ...trip, expenses: getFund(tripId, userId).expenses },
+      trip: { ...trip, decide: sanitizeDecide(trip.decide), expenses: getFund(tripId, userId).expenses },
       spots: (spotsByTrip.get(String(tripId)) || []).map((s) => spotWithVoters(tripId, s, byUser)),
       members: membersOf(trip.hiveId).map(shapeMember),
       fund: getFund(tripId, userId).fund,
@@ -608,6 +609,19 @@ export function createStore(seed = null, options = {}) {
     }
     schedulePersist();
     return { spot: spotWithVoters(tripId, spot, memberIdsByUser(trips.get(String(tripId)).hiveId)) };
+  }
+
+  /* ── decide: date options, per-person budget, vote-by (rules in engine/decide.ts) ── */
+
+  function decide(tripId, userId, action) {
+    const denied = requireMember(tripId, userId);
+    if (denied) return denied;
+    const trip = trips.get(String(tripId));
+    const result = applyDecide(sanitizeDecide(trip.decide), action, memberIdFor(trip.hiveId, userId), { newId: id(), now: new Date() });
+    if (result.error) return err(result.error, result.status);
+    trip.decide = result.decide;
+    schedulePersist();
+    return { decide: sanitizeDecide(trip.decide) };
   }
 
   function addSpot(tripId, userId, candidate, source) {
@@ -986,6 +1000,7 @@ export function createStore(seed = null, options = {}) {
     listTripsForUser,
     getTrip,
     castVote,
+    decide,
     addMember,
     addSpot,
     createTrip,

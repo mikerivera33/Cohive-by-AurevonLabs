@@ -17,10 +17,10 @@ A React 18 + TypeScript + Vite mobile app, Capacitor-ready for iOS/Android.
 npm install
 npm run dev            # http://localhost:5173
 npm run build          # tsc --noEmit + vite build
-npm run verify:engine  # 47 engine property checks (itinerary + money ledger)
+npm run verify:engine  # 56 engine property checks (itinerary, money ledger, group decisions)
 npm run verify:people  # 43 People-layer checks (index, ask, For you, contact import, privacy boundaries)
-npm run verify:api     # 64 API checks on the memory store (auth, identity hardening, ACL, money, invites, magic links, hives, entitlements, voters)
-npm run verify:pg      # 22 checks against a real Postgres (needs DATABASE_URL) — concurrency, durability, hives, entitlements, voters
+npm run verify:api     # 65 API checks on the memory store (auth, identity hardening, ACL, money, invites, magic links, hives, entitlements, voters, decide)
+npm run verify:pg      # 23 checks against a real Postgres (needs DATABASE_URL) — concurrency, durability, hives, entitlements, voters, decide
 npm run stress:engine  # seeded fuzz: 300 trips + 2,000 scanner inputs
 npm run smoke          # 89-check browser walkthrough (needs Playwright — see app/README.md)
 npm run e2e:payments   # 21-check payments walkthrough on an iPhone viewport (pot, tiers, booking gate, iOS tap targets)

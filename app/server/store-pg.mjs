@@ -7,7 +7,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
 import { createDb } from './db.mjs';
-import { potShortfalls, toCents, withdrawable } from './engine-bundle.mjs';
+import { applyDecide, potShortfalls, sanitizeDecide, toCents, withdrawable } from './engine-bundle.mjs';
 import {
   INVITE_CODE_RE,
   LIMITS,
@@ -71,6 +71,7 @@ const tripRow = (r) => ({
   lat: r.lat,
   lng: r.lng,
   ownerId: r.owner_id,
+  decide: sanitizeDecide(r.decide),
 });
 const tripSummary = (r) => ({ id: r.id, name: r.name, city: r.city, country: r.country, startDate: r.start_date, days: r.days, hiveId: r.hive_id });
 const memberRow = (m) => ({ id: m.member_id, name: m.name, color: m.color, role: m.role, payHandle: m.pay_handle || null });
@@ -543,6 +544,25 @@ export async function createPgStore(seed, { url }) {
     });
   }
 
+  /* ── decide: date options, per-person budget, vote-by (rules in engine/decide.ts) ── */
+
+  async function decide(tripId, userId, action) {
+    const denied = await requireMember(tripId, userId);
+    if (denied) return denied;
+    const id = String(tripId);
+    return db.tx(async (c) => {
+      // Row lock: two members proposing or toggling at once apply in turn, never overwrite.
+      const { rows } = await c.query('SELECT hive_id, decide FROM trips WHERE id = $1 FOR UPDATE', [id]);
+      if (!rows.length) return err('trip_not_found', 404);
+      const members = await membersOf(rows[0].hive_id, c);
+      const actor = memberIdsByUser(members).get(userId) ?? userId;
+      const result = applyDecide(sanitizeDecide(rows[0].decide), action, actor, { newId: newId(), now: new Date() });
+      if (result.error) return err(result.error, result.status);
+      await c.query('UPDATE trips SET decide = $2 WHERE id = $1', [id, JSON.stringify(result.decide)]);
+      return { decide: sanitizeDecide(result.decide) };
+    });
+  }
+
   async function addSpot(tripId, userId, candidate, source) {
     const denied = await requireMember(tripId, userId);
     if (denied) return denied;
@@ -957,6 +977,7 @@ export async function createPgStore(seed, { url }) {
     listTripsForUser,
     getTrip,
     castVote,
+    decide,
     addMember,
     addSpot,
     createTrip,

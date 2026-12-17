@@ -165,7 +165,7 @@ The API (`server/`) runs on one of two stores behind the same interface:
 
 ```bash
 # local Postgres for the store checks
-DATABASE_URL=postgres://cohive:cohive@127.0.0.1:5432/cohive_test npm run verify:pg   # 22 checks
+DATABASE_URL=postgres://cohive:cohive@127.0.0.1:5432/cohive_test npm run verify:pg   # 23 checks
 DATABASE_URL=... npm start                                                             # API + static app on :8080
 ```
 
