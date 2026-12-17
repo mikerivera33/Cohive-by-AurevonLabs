@@ -25,6 +25,7 @@
     "heap:engine": "node --expose-gc scripts/heap-probe.mjs",
     "build:single": "vite build --config vite.single.config.ts && node scripts/inline-single.mjs",
     "a11y": "node scripts/a11y.mjs",
+    "scope:trips": "node scripts/scope-trips.mjs",
     "api": "npm run build:server && node server.mjs",
     "start": "npm run build:server && node server.mjs"
   },

@@ -118,6 +118,8 @@ export interface ActivityItem {
   whoId?: MemberId;
   /** ISO time when known. */
   at?: string;
+  /** The tab a row is about when it isn't the trip — hidden when that tab is out of scope. */
+  area?: TabId;
 }
 
 export type ReactionEmoji = '💍' | '🪴';

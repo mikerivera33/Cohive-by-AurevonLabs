@@ -44,16 +44,16 @@ jobs:
       - name: Typecheck + production build
         run: npm run build
 
-      - name: Engine property checks (47)
+      - name: Engine property checks — itinerary, ledger, group decisions (56)
         run: npm run verify:engine
 
-      - name: People layer — index, ask, For you, contacts, privacy (43)
+      - name: People layer — index, ask, For you, contacts, privacy (45)
         run: npm run verify:people
 
-      - name: API auth, ACL, sanitize, rate limits, hives, entitlements, voters (64)
+      - name: API auth, ACL, sanitize, rate limits, hives, entitlements, voters, decide (65)
         run: npm run verify:api
 
-      - name: Postgres store — auth, invites, money concurrency, durability, hives, entitlements, voters (22)
+      - name: Postgres store — auth, invites, money concurrency, durability, hives, entitlements, voters, decide (23)
         run: npm run verify:pg
         env:
           DATABASE_URL: postgres://cohive:cohive@127.0.0.1:5432/cohive_test
@@ -66,7 +66,7 @@ jobs:
           npm i --no-save playwright@1.56.1
           npx playwright install --with-deps chromium webkit
 
-      - name: Browser walkthrough (77 checks)
+      - name: Browser walkthrough (94 checks)
         run: |
           npx vite preview --port 4173 &
           npx wait-on http://127.0.0.1:4173 --timeout 30000 2>/dev/null \
@@ -81,6 +81,13 @@ jobs:
 
       - name: Accessibility audit (axe, all screens, both themes)
         run: npm run a11y -- http://127.0.0.1:4173
+
+      - name: Trips-only launch build (VITE_LAUNCH_SCOPE=trips)
+        run: |
+          VITE_LAUNCH_SCOPE=trips npx vite build --outDir dist-trips
+          npx vite preview --outDir dist-trips --port 4174 --bypass-lock &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:4174 >/dev/null && break || sleep 1; done
+          npm run scope:trips -- http://127.0.0.1:4174
 
       - name: Capacitor sync sanity
         run: npx cap sync

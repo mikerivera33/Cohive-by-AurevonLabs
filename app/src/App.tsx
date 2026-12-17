@@ -14,6 +14,7 @@ import { TableTab } from './screens/TableTab';
 import { TripTab } from './screens/trip/TripTab';
 import { YouTab } from './screens/YouTab';
 import { AppProvider, useApp } from './store/AppStore';
+import { tabInScope } from './lib/launchScope';
 
 function Shell() {
   const { light, onboarded, tab, tripView, toast } = useApp();
@@ -80,8 +81,8 @@ function Shell() {
               <div key={tab + ':' + tripView} className="tabPane">
                 {tab === 'home' && <HomeTab />}
                 {tab === 'trip' && <TripTab />}
-                {tab === 'nest' && <NestTab />}
-                {tab === 'table' && <TableTab />}
+                {tab === 'nest' && tabInScope('nest') && <NestTab />}
+                {tab === 'table' && tabInScope('table') && <TableTab />}
                 {tab === 'you' && <YouTab />}
               </div>
             </main>

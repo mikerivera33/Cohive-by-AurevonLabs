@@ -11,6 +11,7 @@ import type { Person, PersonFact } from '../../engine/people/types';
 import type { MemberId } from '../../types';
 import { Sheet } from '../Sheet';
 import { HexAvatar } from './HexAvatar';
+import { WHAT_WE_PLAN } from '../../lib/launchScope';
 
 const memberIdOf = (anchor: string): MemberId => {
   const raw = anchor.slice(2);
@@ -98,7 +99,7 @@ function PersonBody({ person }: { person: Person }) {
       if (url) say((await copyText(url)) ? `Invite link copied — send it to ${person.name}` : url);
       return;
     }
-    const text = `Join me in ${hive.name} on Cohive — trips, homes and dinners in one shared hive. ${window.location.origin}`;
+    const text = `Join me in ${hive.name} on Cohive — ${WHAT_WE_PLAN} in one shared hive. ${window.location.origin}`;
     say((await copyText(text)) ? 'Invite copied — paste it to ' + person.name : text);
   };
 

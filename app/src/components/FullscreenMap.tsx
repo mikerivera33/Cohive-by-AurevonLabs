@@ -5,6 +5,7 @@ import { NEST_MARKER_COLOR, TABLE_MARKER_COLOR } from '../lib/savedPlaces';
 import { WORLD_CENTER, WORLD_ZOOM } from '../lib/mapDefaults';
 import { LazyMap } from './LazyMap';
 import type { MapMarker } from './LazyMap';
+import { LAUNCH_SCOPE, tabInScope } from '../lib/launchScope';
 
 interface FullscreenMapProps {
   open: boolean;
@@ -78,7 +79,8 @@ export function FullscreenMap({ open, onClose, markers, light }: FullscreenMapPr
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 className="grot mapFullscreen__title">All saved places</h2>
           <p className="mapFullscreen__sub">
-            {markers.length} pin{markers.length === 1 ? '' : 's'} · Trip, Nest &amp; Table
+            {markers.length} pin{markers.length === 1 ? '' : 's'}
+            {LAUNCH_SCOPE === 'full' ? ' · Trip, Nest & Table' : ''}
           </p>
         </div>
       </div>
@@ -98,8 +100,8 @@ export function FullscreenMap({ open, onClose, markers, light }: FullscreenMapPr
 
       <div className="mapFullscreen__legend">
         <LegendDot color="var(--honey)" label={`Trip ${tripN}`} />
-        <LegendDot color={NEST_MARKER_COLOR} label={`Nest ${nestN}`} />
-        <LegendDot color={TABLE_MARKER_COLOR} label={`Table ${tableN}`} />
+        {tabInScope('nest') && <LegendDot color={NEST_MARKER_COLOR} label={`Nest ${nestN}`} />}
+        {tabInScope('table') && <LegendDot color={TABLE_MARKER_COLOR} label={`Table ${tableN}`} />}
       </div>
     </div>,
     host

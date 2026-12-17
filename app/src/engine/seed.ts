@@ -180,8 +180,8 @@ export const fund: FundEntry[] = [
 export const activity: ActivityItem[] = [
   { who: 'Maya', what: 'moved teamLab Planets to Must-do', when: 'yesterday' },
   { who: 'Ben', what: 'imported 3 spots from a TikTok reel', when: 'yesterday' },
-  { who: 'Maya', what: 'reacted 💍 to the Park Slope 2BR', when: '2 days ago' },
-  { who: 'Ben', what: 'added Bonnie’s to Date Night', when: '3 days ago' },
+  { who: 'Maya', what: 'reacted 💍 to the Park Slope 2BR', when: '2 days ago', area: 'nest' },
+  { who: 'Ben', what: 'added Bonnie’s to Date Night', when: '3 days ago', area: 'table' },
 ];
 
 export interface GazetteerEntry {

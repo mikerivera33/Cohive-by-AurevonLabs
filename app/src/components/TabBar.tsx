@@ -1,14 +1,17 @@
 import { press } from '../lib/styles';
 import { useApp } from '../store/AppStore';
 import type { TabId } from '../types';
+import { tabInScope } from '../lib/launchScope';
 
-const TABS: [TabId, string, string][] = [
+const ALL_TABS: [TabId, string, string][] = [
   ['home', 'Hive', 'polygon(50% 0%,93% 25%,93% 75%,50% 100%,7% 75%,7% 25%)'],
   ['trip', 'Trip', 'polygon(50% 0%,100% 50%,50% 100%,0% 50%)'],
   ['nest', 'Nest', 'circle(50% at 50% 50%)'],
   ['table', 'Table', 'inset(8% round 28%)'],
   ['you', 'You', 'circle(38% at 50% 42%)'],
 ];
+
+const TABS = ALL_TABS.filter(([id]) => tabInScope(id));
 
 export function TabBar() {
   const { tab, setTab } = useApp();

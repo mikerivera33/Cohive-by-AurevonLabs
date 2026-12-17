@@ -10,6 +10,7 @@ import { catColor, memberDot, press } from '../lib/styles';
 import { TOKYO_CENTER } from '../engine/seed';
 import { useApp } from '../store/AppStore';
 import type { TabId } from '../types';
+import { LAUNCH_SCOPE, tabInScope } from '../lib/launchScope';
 
 interface HiveCard {
   name: string;
@@ -95,7 +96,7 @@ export function HomeTab() {
       </h1>
       {nudges.length ? null : (
         <p style={{ color: 'var(--soft)', fontSize: 14, margin: '0 0 16px' }}>
-          Three hives are buzzing. Here’s where the plans stand.
+          {LAUNCH_SCOPE === 'trips' ? 'Here’s where the plans stand.' : 'Three hives are buzzing. Here’s where the plans stand.'}
         </p>
       )}
 
@@ -205,7 +206,7 @@ export function HomeTab() {
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {cards.map((hv) => (
+        {cards.filter((hv) => tabInScope(hv.tab)).map((hv) => (
           <Reveal
             as="button"
             key={hv.name}

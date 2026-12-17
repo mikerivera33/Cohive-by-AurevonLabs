@@ -92,6 +92,7 @@ import type {
   TripPlan,
   TripView,
 } from '../types';
+import { LAUNCH_SCOPE, tabInScope } from '../lib/launchScope';
 
 /** Tiers that unlock account linking (chat 2: moved from Platinum to any paid tier). */
 const CONNECTIONS_TIERS: PlanTier[] = ['Cohive+', 'Cohive+ Annual', 'Platinum'];
@@ -1474,6 +1475,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const replayOnboarding = useCallback(() => setOnboarded(false), []);
 
   /* ── people: derived index + device-only record ─────────────── */
+  // Rows about an out-of-scope tab (Nest/Table in a trips-only build) never show.
+  const visibleActivity = useMemo(() => activity.filter((a) => !a.area || tabInScope(a.area)), [activity]);
+
   const peopleSources = useMemo<PeopleSources>(() => {
     const trips: PeopleSources['trips'] = [
       { key: currentTripId, hiveId: hive.id, name: tripMeta.name, city: tripMeta.city, startDate: tripMeta.startDate, members, spots, expenses, fund },
@@ -1485,8 +1489,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (stash) trips.push({ key: t.id, hiveId: hive.id, name: stash.trip.name, city: stash.trip.city, startDate: stash.trip.startDate, members, spots: stash.spots, expenses: stash.expenses, fund: stash.fund });
       }
     }
-    return { meIds: [meId], hives: [{ id: hive.id, name: hive.name, members, nest, table }], trips, activity };
-  }, [activity, apiLive, currentTripId, expenses, fund, hive.id, hive.name, hive.trips, meId, members, nest, spots, table, tripMeta]);
+    // Trips-only builds keep Nest/Table data out of People, so no fact points at a hidden tab.
+    const inScope = LAUNCH_SCOPE === 'full';
+    return { meIds: [meId], hives: [{ id: hive.id, name: hive.name, members, nest: inScope ? nest : [], table: inScope ? table : [] }], trips, activity: visibleActivity };
+  }, [visibleActivity, apiLive, currentTripId, expenses, fund, hive.id, hive.name, hive.trips, meId, members, nest, spots, table, tripMeta]);
 
   const people = useMemo(() => buildPeopleIndex(peopleSources, peopleState, new Date()), [peopleSources, peopleState]);
 
@@ -1636,7 +1642,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       fund,
       ledger,
       meId,
-      activity,
+      activity: visibleActivity,
       nest,
       table,
       addedIds,
@@ -1715,7 +1721,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [
       light, onboarded, finishOnboarding, replayOnboarding, authenticate, acceptHandoff, apiLive, tab, tripView,
       signInWithMagic, deleteAccount, pendingInvite, joinInvite, inviteLinkFor,
-      tripMeta, spots, expenses, members, fund, ledger, meId, activity, nest, table, addedIds,
+      tripMeta, spots, expenses, members, fund, ledger, meId, visibleActivity, nest, table, addedIds,
       hive, currentTripId, switchTrip, createTrip, addListing, addRestaurant, setTried,
       setTier, decide, rankedDates, budgetFlags, datesAwaitingMe, decideAction, addSpotFromScan, addExpense, contribute, withdraw, settle, voidExpense, payHandle, setPayHandle, addMember, toggleReaction,
       scanText, scanning, scanResult, scan,
