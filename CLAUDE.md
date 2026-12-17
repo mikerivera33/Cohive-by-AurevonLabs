@@ -22,7 +22,7 @@ npm run verify:people  # 45 People-layer checks (index, ask, For you + vote-by r
 npm run verify:api     # 65 API checks on the memory store (auth, identity hardening, ACL, money, invites, magic links, hives, entitlements, voters, decide)
 npm run verify:pg      # 23 checks against a real Postgres (needs DATABASE_URL) — concurrency, durability, hives, entitlements, voters, decide
 npm run stress:engine  # seeded fuzz: 300 trips + 2,000 scanner inputs
-npm run smoke          # 93-check browser walkthrough (needs Playwright — see app/README.md)
+npm run smoke          # 94-check browser walkthrough (needs Playwright — see app/README.md)
 npm run e2e:payments   # 21-check payments walkthrough on an iPhone viewport (pot, tiers, booking gate, iOS tap targets)
 npm run stress         # browser endurance: heap/node/listener tracking, floods, spam
 npm run a11y           # axe audit, all screens, both themes — must stay clean

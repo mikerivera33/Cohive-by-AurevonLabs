@@ -98,8 +98,8 @@ storage or API client.
 
 ### End to end — `npm run smoke`
 
-93 checks driving a real browser through every flow: onboarding → auth → create hive →
-invite → home → trip map → scan and add → tier voting → date poll, vote-by and per-person cap → itinerary generation → budget →
+94 checks driving a real browser through every flow: onboarding → auth → create hive →
+invite → home → trip map → scan and add → tier voting → date poll, vote-by and per-person cap → share-sheet intake → itinerary generation → budget →
 crew → Nest → Table → pricing → all 21 connections → theme toggle → persistence across a
 reload → replay tour → desktop bezel — plus deep flows: scanner results and list filters
 surviving navigation, un-voting a tier, regenerating with a different day count, a real
@@ -306,7 +306,7 @@ contributions logged against "Maya" before she joined are still hers. The app ca
 - **Native**: `android:allowBackup="false"`; iOS ATS fully on (no exceptions);
   app id and manifests validated.
 - **CI**: `.github/workflows/ci.yml` runs audit (fails on any vulnerability),
-  typecheck+build, the engine and People suites, the 93-check walkthrough, the browser
+  typecheck+build, the engine and People suites, the 94-check walkthrough, the browser
   stress run, the axe audit, and a `cap sync` sanity check on every push/PR.
 
 ## What's persisted

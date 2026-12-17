@@ -66,6 +66,7 @@ import {
 import { fireConfetti } from '../lib/confetti';
 import { money } from '../lib/money';
 import { sanitizeImportText } from '../lib/sanitize';
+import { sharedTextFrom, withoutShareParams } from '../lib/shareIntake';
 import { isBool, isShortString, isStringArray, load, save } from '../lib/storage';
 import type {
   ActivityItem,
@@ -397,7 +398,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tripMeta, setTripMeta] = useState<Trip>(() => ({ ...seed.trip, decide: seed.seedDecide() }));
 
   /* ── scanner ──────────────────────────────────────────────── */
-  const [scanText, setScanText] = useState('');
+  // A link shared to Cohive from another app (manifest share_target) pre-fills the scanner.
+  const [sharedAtLaunch] = useState(() => sharedTextFrom(window.location.search));
+  const [scanText, setScanText] = useState(sharedAtLaunch);
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
 
@@ -477,6 +480,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setToast(message);
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(''), 2200);
+  }, []);
+
+  // Launch-only: runs once for the URL the app was opened with.
+  useEffect(() => {
+    if (!sharedAtLaunch) return;
+    window.history.replaceState(window.history.state, '', withoutShareParams(window.location.href));
+    if (!onboarded) return; // kept in the scanner until onboarding is done
+    setTab('trip');
+    setTripView('map');
+    say('Shared to Cohive — tap Scan to add it');
   }, []);
 
   /** Newest hive version this client has seen — its own writes stamp it, so only strangers' changes trigger a refresh. */

@@ -786,6 +786,23 @@ await check('tapping the scrim closes the pricing sheet', async () => {
   if (await page.getByText('Honest pricing').count()) throw new Error('sheet did not close');
 });
 
+console.log('\nshare sheet');
+await check('a link shared to Cohive lands in the scanner, sanitised, and leaves the URL clean', async () => {
+  const shared = new URLSearchParams({
+    share_title: 'Best ramen',
+    share_text: 'Best ramen <img src=x onerror=alert(1)> https://www.tiktok.com/@eats/video/123',
+    share_url: 'https://www.tiktok.com/@eats/video/123',
+  });
+  await page.goto(BASE + '/?' + shared.toString(), { waitUntil: 'networkidle' });
+  await page.waitForTimeout(500);
+  await has('tap Scan to add it');
+  const box = await page.locator('textarea').first().inputValue();
+  if (!box.includes('https://www.tiktok.com/@eats/video/123')) throw new Error('shared URL missing: ' + box);
+  if (/[<>]/.test(box)) throw new Error('markup survived: ' + box);
+  if (box.split('tiktok.com').length !== 2) throw new Error('URL duplicated: ' + box);
+  if (page.url().includes('share_')) throw new Error('share params left in the URL: ' + page.url());
+});
+
 console.log('\ndesktop device frame');
 await check('wide viewport renders the iOS bezel', async () => {
   await page.setViewportSize({ width: 1280, height: 1000 });
