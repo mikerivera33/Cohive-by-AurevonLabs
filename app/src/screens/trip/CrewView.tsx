@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { copyText } from '../../lib/clipboard';
 import { memberDot, press } from '../../lib/styles';
 import { useApp } from '../../store/AppStore';
+import { PersonName } from '../../components/people/PersonName';
 import type { MemberId } from '../../types';
 
 const isPlaceholder = (id: MemberId) => String(id).startsWith('invite-');
@@ -48,9 +49,9 @@ export function CrewView() {
               <span style={{ fontSize: 10.5, color: 'var(--honey)', letterSpacing: '.06em', textTransform: 'uppercase' }}>· link</span>
             </button>
           ) : (
-            <span key={m.id} className="memberPill">
+            <span key={m.id} className="memberPill" style={{ minHeight: 44 }}>
               <span style={memberDot(m.color)} />
-              {m.name}
+              <PersonName name={m.name} memberId={m.id} />
             </span>
           )
         )}
@@ -66,10 +67,14 @@ export function CrewView() {
           style={{ flex: 1 }}
         />
         <button
-          className="grot"
+          type="button"
+          className="press grot tapTarget"
           onClick={onAdd}
           aria-label="Add member"
           style={{
+            ...press(0.94),
+            minWidth: 48,
+            minHeight: 48,
             background: 'var(--panelS)',
             border: '1px solid var(--lineB)',
             color: 'var(--honey)',
@@ -125,7 +130,7 @@ export function CrewView() {
         >
           <span style={memberDot(members.find((m) => m.name === a.who)?.color || '#4EB4FF')} />
           <span style={{ color: 'var(--soft)' }}>
-            <b style={{ color: 'var(--ink)', fontWeight: 600 }}>{a.who}</b> {a.what}
+            <PersonName name={a.who} memberId={a.whoId} /> {a.what}
             <span style={{ display: 'block', fontSize: 11, marginTop: 2 }}>{a.when}</span>
           </span>
         </div>

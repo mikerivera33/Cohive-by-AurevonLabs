@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react';
 
 import { MapPreview } from '../components/MapPreview';
+import { ForYou } from '../components/people/ForYou';
+import { PeopleView } from '../components/people/PeopleView';
+import { PersonName } from '../components/people/PersonName';
 import type { MapMarker } from '../components/LazyMap';
 import { Reveal } from '../lib/Reveal';
 import { catColor, memberDot, press } from '../lib/styles';
 import { TOKYO_CENTER } from '../engine/seed';
 import { useApp } from '../store/AppStore';
 import type { TabId } from '../types';
+import { LAUNCH_SCOPE, tabInScope } from '../lib/launchScope';
 
 interface HiveCard {
   name: string;
@@ -27,7 +31,10 @@ const greeting = (): string => {
 };
 
 export function HomeTab() {
-  const { spots, nest, table, activity, members, light, setTab, hive, trips, currentTripId, switchTrip, createTrip, trip } = useApp();
+  const {
+    spots, nest, table, activity, members, light, setTab, hive, trips, currentTripId, switchTrip, createTrip, trip,
+    nudges, homeMode, setHomeMode,
+  } = useApp();
   const [newName, setNewName] = useState('');
   const [newCity, setNewCity] = useState('');
 
@@ -87,9 +94,27 @@ export function HomeTab() {
       <h1 className="grot" style={{ fontWeight: 700, fontSize: 29, letterSpacing: '-.03em', margin: '8px 0 4px' }}>
         {greeting()}
       </h1>
-      <p style={{ color: 'var(--soft)', fontSize: 14, margin: '0 0 16px' }}>
-        Three hives are buzzing. Here’s where the plans stand.
-      </p>
+      {nudges.length ? null : (
+        <p style={{ color: 'var(--soft)', fontSize: 14, margin: '0 0 16px' }}>
+          {LAUNCH_SCOPE === 'trips' ? 'Here’s where the plans stand.' : 'Three hives are buzzing. Here’s where the plans stand.'}
+        </p>
+      )}
+
+      <div className="segSwitch" role="group" aria-label="Show plans or people" style={{ margin: '4px 0 16px' }}>
+        <button type="button" aria-pressed={homeMode === 'plans'} onClick={() => setHomeMode('plans')}>
+          Plans
+        </button>
+        <button type="button" aria-pressed={homeMode === 'people'} onClick={() => setHomeMode('people')}>
+          People
+        </button>
+      </div>
+
+      <ForYou />
+
+      {homeMode === 'people' ? (
+        <PeopleView />
+      ) : (
+      <>
 
       <MapPreview
         id="map-home"
@@ -159,7 +184,7 @@ export function HomeTab() {
         ))}
       </div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 18, flexWrap: 'wrap' }}>
-        <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="New trip — e.g. Kyoto weekend" aria-label="New trip name" style={{ flex: '1 1 120px', minWidth: 0 }} />
+        <input id="new-trip-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="New trip — e.g. Kyoto weekend" aria-label="New trip name" style={{ flex: '1 1 120px', minWidth: 0 }} />
         <input value={newCity} onChange={(e) => setNewCity(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void onCreate()} placeholder="City" aria-label="New trip city" style={{ flex: '1 1 90px', minWidth: 0 }} />
         <button type="button" className="press grot" onClick={() => void onCreate()} style={{
                 ...press(0.98),
@@ -181,7 +206,7 @@ export function HomeTab() {
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {cards.map((hv) => (
+        {cards.filter((hv) => tabInScope(hv.tab)).map((hv) => (
           <Reveal
             as="button"
             key={hv.name}
@@ -298,11 +323,14 @@ export function HomeTab() {
         >
           <span style={memberDot(members.find((m) => m.name === a.who)?.color || '#4EB4FF')} />
           <span style={{ color: 'var(--soft)' }}>
-            <b style={{ color: 'var(--ink)', fontWeight: 600 }}>{a.who}</b> {a.what}
+            <PersonName name={a.who} memberId={a.whoId} />{' '}
+            {a.what}
             <span style={{ display: 'block', fontSize: 11, marginTop: 2 }}>{a.when}</span>
           </span>
         </Reveal>
       ))}
+      </>
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { useApp } from '../store/AppStore';
 import { FullscreenMap } from './FullscreenMap';
 import { LazyMap } from './LazyMap';
 import type { MapMarker } from './LazyMap';
+import { tabInScope } from '../lib/launchScope';
 
 interface MapPreviewProps {
   id: string;
@@ -39,7 +40,7 @@ export function MapPreview({
   const [open, setOpen] = useState(false);
 
   const allSaved = useMemo(
-    () => collectSavedPlaceMarkers({ spots, nest, table }),
+    () => collectSavedPlaceMarkers({ spots, nest: tabInScope('nest') ? nest : [], table: tabInScope('table') ? table : [] }),
     [spots, nest, table]
   );
 

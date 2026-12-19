@@ -1,3 +1,5 @@
+import type { TripDecide } from './engine/decide';
+
 export type Category =
   | 'food'
   | 'sight'
@@ -33,6 +35,16 @@ export interface Spot extends LatLng {
   votes: number;
   note: string;
   skipped?: boolean;
+  /**
+   * Who voted which tier — hive members only, keyed by member id. Optional:
+   * older servers send only the aggregate `tier`/`votes`.
+   */
+  voters?: SpotVoter[];
+}
+
+export interface SpotVoter {
+  memberId: MemberId;
+  tier: Tier;
 }
 
 export type { FundEntry, MemberId, Payer } from './engine/ledger';
@@ -86,6 +98,8 @@ export interface Trip extends LatLng {
   budget: number;
   currency: string;
   expenses: Expense[];
+  /** Group decisions: date options + who can make them, per-person cap, vote-by. */
+  decide?: TripDecide;
 }
 
 export interface Member {
@@ -100,6 +114,12 @@ export interface ActivityItem {
   who: string;
   what: string;
   when: string;
+  /** Member id of `who` when known (new rows); legacy rows match by name. */
+  whoId?: MemberId;
+  /** ISO time when known. */
+  at?: string;
+  /** The tab a row is about when it isn't the trip — hidden when that tab is out of scope. */
+  area?: TabId;
 }
 
 export type ReactionEmoji = '💍' | '🪴';

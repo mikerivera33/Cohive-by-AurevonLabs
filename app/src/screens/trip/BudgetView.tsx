@@ -55,7 +55,10 @@ export function BudgetView() {
     trip, expenses, fund, ledger, members, meId, plan, say, openPricing, bookingUnlocked,
     addExpense, contribute, withdraw, settle, voidExpense,
     expLabel, setExpLabel, expAmt, setExpAmt,
+    decide, decideAction, budgetFlags,
   } = useApp();
+  const cap = decide.budgetPerPerson;
+  const [capDraft, setCapDraft] = useState('');
   const [potAmt, setPotAmt] = useState('');
   const [payer, setPayer] = useState<'me' | 'pot' | string>('me');
   /** null = everyone (the default); otherwise the member keys sharing the cost. */
@@ -133,6 +136,14 @@ export function BudgetView() {
     return e.voidedAt ? base + ' · voided' : base;
   };
 
+  const onCap = async (amount: number | null) => {
+    if (amount !== null && !(amount > 0)) {
+      say('Enter an amount');
+      return;
+    }
+    if (await decideAction({ type: 'set_budget', amount: amount === null ? null : Math.round(amount) })) setCapDraft('');
+  };
+
   return (
     <>
       <div className="panelCard" style={card}>
@@ -158,6 +169,49 @@ export function BudgetView() {
               transition: 'width .7s cubic-bezier(.2,.7,.3,1)',
             }}
           />
+        </div>
+      </div>
+
+      <h2 className="sectionTitle" style={{ margin: '20px 0 6px' }}>
+        Per person
+      </h2>
+      <div className="panelCard" style={card}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <b className="grot gradText" style={{ fontSize: 24 }}>
+            {cap === null ? 'No cap' : '$' + money(cap)}
+          </b>
+          {cap !== null && (
+            <span className="grot" style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: budgetFlags.mustOver ? '#F87171' : 'var(--mint)' }}>
+              must-dos ${money(budgetFlags.mustTotal)}
+            </span>
+          )}
+        </div>
+        {cap !== null && budgetFlags.overIds.length > 0 && (
+          <p style={{ fontSize: 11.5, color: 'var(--soft)', margin: '6px 0 0' }}>
+            {budgetFlags.overIds.length} spot{budgetFlags.overIds.length === 1 ? '' : 's'} over the cap
+          </p>
+        )}
+        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+          <input
+            value={capDraft}
+            onChange={(e) => setCapDraft(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void onCap(Number(capDraft))}
+            type="number"
+            inputMode="numeric"
+            enterKeyHint="done"
+            min={1}
+            placeholder="$ per person"
+            aria-label="Budget per person"
+            style={{ flex: '1 1 80px', minWidth: 0 }}
+          />
+          <button className="press grot" onClick={() => void onCap(Number(capDraft))} style={pillButton(true)}>
+            {cap === null ? 'Set cap' : 'Update'}
+          </button>
+          {cap !== null && (
+            <button className="press grot" onClick={() => void onCap(null)} style={pillButton(false)}>
+              Remove
+            </button>
+          )}
         </div>
       </div>
 

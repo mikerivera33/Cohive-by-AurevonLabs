@@ -1,6 +1,5 @@
-import { useEffect, useRef } from 'react';
-
 import { press } from '../lib/styles';
+import { Sheet } from './Sheet';
 import { useApp } from '../store/AppStore';
 import type { PlanTier } from '../types';
 
@@ -67,91 +66,8 @@ const TIERS: TierDef[] = [
 
 export function PricingSheet() {
   const { pricingOpen, closePricing, purchase } = useApp();
-  const sheetRef = useRef<HTMLDivElement>(null);
-
-  // Escape closes; Tab cycles inside the sheet; focus returns to the opener.
-  useEffect(() => {
-    if (!pricingOpen) return;
-    const opener = document.activeElement as HTMLElement | null;
-    sheetRef.current?.focus();
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        closePricing();
-        return;
-      }
-      if (e.key !== 'Tab' || !sheetRef.current) return;
-      const focusables = sheetRef.current.querySelectorAll<HTMLElement>(
-        'button, [href], input, select, [tabindex]:not([tabindex="-1"])'
-      );
-      if (!focusables.length) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      opener?.focus?.();
-    };
-  }, [pricingOpen, closePricing]);
-
-  if (!pricingOpen) return null;
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Cohive plans"
-      style={{
-        position: 'absolute',
-        inset: 0,
-        zIndex: 50,
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'flex-end',
-      }}
-    >
-      <button
-        type="button"
-        onClick={closePricing}
-        aria-label="Close plans"
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background: 'rgba(4,7,14,.6)',
-          backdropFilter: 'blur(3px)',
-          WebkitBackdropFilter: 'blur(3px)',
-          border: 'none',
-          padding: 0,
-          cursor: 'pointer',
-        }}
-      />
-      <div
-        ref={sheetRef}
-        tabIndex={-1}
-        style={{
-          position: 'relative',
-          border: '1px solid var(--lineB)',
-          borderRadius: '36px 36px 0 0',
-          maxHeight: '82%',
-          overflowY: 'auto',
-          padding: '14px 20px calc(var(--safe-bottom, 16px) + 28px)',
-          animation: 'cvslide .48s cubic-bezier(.2,.85,.25,1.1) both',
-          outline: 'none',
-          background: 'linear-gradient(180deg, var(--bg2), var(--bg))',
-          overscrollBehavior: 'contain',
-          WebkitOverflowScrolling: 'touch',
-        }}
-      >
-        <div style={{ width: 38, height: 4, borderRadius: 99, background: 'var(--lineB)', margin: '0 auto 16px' }} />
+    <Sheet open={pricingOpen} onClose={closePricing} label="Cohive plans" closeLabel="Close plans">
         <h2 className="grot" style={{ fontWeight: 700, fontSize: 23, letterSpacing: '-.02em', margin: '0 0 4px' }}>
           Honest pricing.
           <br />
@@ -251,7 +167,6 @@ export function PricingSheet() {
           </a>
           .
         </p>
-      </div>
-    </div>
+    </Sheet>
   );
 }

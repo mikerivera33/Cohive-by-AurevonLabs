@@ -460,6 +460,14 @@ export function createApi(deps = {}) {
         return json(200, result);
       }
 
+      // Dates, per-person budget and vote-by: one action per request, rules in engine/decide.ts.
+      if (method === 'POST' && rest === '/decide') {
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return json(400, { error: 'invalid_action' });
+        const result = await store.decide(tripId, user.id, body);
+        if (result.error) return json(result.status, { error: result.error });
+        return json(200, result);
+      }
+
       if (method === 'GET' && rest === '/members') {
         const result = await store.getTrip(tripId, user.id);
         if (result.error) return json(result.status, { error: result.error });

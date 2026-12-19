@@ -7,7 +7,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
 import { createDb } from './db.mjs';
-import { potShortfalls, toCents, withdrawable } from './engine-bundle.mjs';
+import { applyDecide, potShortfalls, sanitizeDecide, toCents, withdrawable } from './engine-bundle.mjs';
 import {
   INVITE_CODE_RE,
   LIMITS,
@@ -39,6 +39,7 @@ import {
   sha256,
   spotFromCandidate,
   tripFromBody,
+  votersFor,
 } from './rules.mjs';
 
 const hashPassword = (password, salt = randomBytes(16).toString('hex')) => ({
@@ -70,6 +71,7 @@ const tripRow = (r) => ({
   lat: r.lat,
   lng: r.lng,
   ownerId: r.owner_id,
+  decide: sanitizeDecide(r.decide),
 });
 const tripSummary = (r) => ({ id: r.id, name: r.name, city: r.city, country: r.country, startDate: r.start_date, days: r.days, hiveId: r.hive_id });
 const memberRow = (m) => ({ id: m.member_id, name: m.name, color: m.color, role: m.role, payHandle: m.pay_handle || null });
@@ -455,7 +457,17 @@ export async function createPgStore(seed, { url }) {
       loadBooks(id),
     ]);
     const me = members.find((m) => m.user_id === userId);
-    return { trip: { ...tripRow(t[0]), expenses: books.expenses }, spots: spots.map((s) => s.data), members: members.map(memberRow), fund: books.fund, me: me ? me.member_id : null };
+    const { rows: votes } = await db.query('SELECT spot_id, user_id, tier FROM votes WHERE trip_id = $1', [id]);
+    const byUser = memberIdsByUser(members);
+    const withVoters = spots.map((s) => ({ ...s.data, voters: votersFor(s.data.id, votes, byUser) }));
+    return { trip: { ...tripRow(t[0]), expenses: books.expenses }, spots: withVoters, members: members.map(memberRow), fund: books.fund, me: me ? me.member_id : null };
+  }
+
+  /** user id → member id for the hive's current members (deleted accounts have no user). */
+  function memberIdsByUser(members) {
+    const map = new Map();
+    for (const m of members) if (m.user_id) map.set(m.user_id, m.member_id);
+    return map;
   }
 
   async function insertTripRow(c, t) {
@@ -524,7 +536,30 @@ export async function createPgStore(seed, { url }) {
         spot.votes = (spot.votes || 0) + 1;
       }
       await c.query('UPDATE spots SET data = $3 WHERE trip_id = $1 AND id = $2', [id, sid, JSON.stringify(spot)]);
-      return { spot: { ...spot } };
+      // Voters are computed on read, never stored in the spot row.
+      const { rows: votes } = await c.query('SELECT spot_id, user_id, tier FROM votes WHERE trip_id = $1 AND spot_id = $2', [id, sid]);
+      const { rows: trip } = await c.query('SELECT hive_id FROM trips WHERE id = $1', [id]);
+      const members = await membersOf(trip[0].hive_id, c);
+      return { spot: { ...spot, voters: votersFor(sid, votes, memberIdsByUser(members)) } };
+    });
+  }
+
+  /* ── decide: date options, per-person budget, vote-by (rules in engine/decide.ts) ── */
+
+  async function decide(tripId, userId, action) {
+    const denied = await requireMember(tripId, userId);
+    if (denied) return denied;
+    const id = String(tripId);
+    return db.tx(async (c) => {
+      // Row lock: two members proposing or toggling at once apply in turn, never overwrite.
+      const { rows } = await c.query('SELECT hive_id, decide FROM trips WHERE id = $1 FOR UPDATE', [id]);
+      if (!rows.length) return err('trip_not_found', 404);
+      const members = await membersOf(rows[0].hive_id, c);
+      const actor = memberIdsByUser(members).get(userId) ?? userId;
+      const result = applyDecide(sanitizeDecide(rows[0].decide), action, actor, { newId: newId(), now: new Date() });
+      if (result.error) return err(result.error, result.status);
+      await c.query('UPDATE trips SET decide = $2 WHERE id = $1', [id, JSON.stringify(result.decide)]);
+      return { decide: sanitizeDecide(result.decide) };
     });
   }
 
@@ -942,6 +977,7 @@ export async function createPgStore(seed, { url }) {
     listTripsForUser,
     getTrip,
     castVote,
+    decide,
     addMember,
     addSpot,
     createTrip,

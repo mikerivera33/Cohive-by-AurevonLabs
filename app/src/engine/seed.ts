@@ -14,9 +14,11 @@ import type {
   Member,
   Restaurant,
   Spot,
+  SpotVoter,
   Tier,
   Trip,
 } from '../types';
+import type { TripDecide } from './decide';
 
 let nid = 100;
 
@@ -128,6 +130,18 @@ export const trip: Trip = {
   ],
 };
 
+/**
+ * Who voted what — fixture voters for the offline demo (memberIds). You (1)
+ * haven't voted yet, so "For you" has votes to ask for.
+ */
+const SEED_VOTERS: Record<string, SpotVoter[]> = {
+  'teamLab Planets': [{ memberId: 2, tier: 'must' }, { memberId: 3, tier: 'must' }],
+  'Senso-ji Temple': [{ memberId: 2, tier: 'must' }],
+  'Tsukiji Outer Market': [{ memberId: 3, tier: 'must' }],
+  'Shibuya Crossing': [{ memberId: 3, tier: 'maybe' }],
+};
+for (const s of tripSpots) if (SEED_VOTERS[s.name]) s.voters = SEED_VOTERS[s.name].map((v) => ({ ...v }));
+
 /** Where the Tokyo maps centre — deliberately the city centroid, not the trip's own point. */
 export const TOKYO_CENTER: [number, number] = [35.6762, 139.7503];
 export const NYC_NEST_CENTER: [number, number] = [40.71, -73.96];
@@ -139,6 +153,24 @@ export const members: Member[] = [
   { id: 3, name: 'Ben', color: '#34D399', payHandle: null },
 ];
 
+/**
+ * Demo group decision: Maya and Ben have each proposed dates and marked when
+ * they're free; You haven't answered yet, and voting closes in three days.
+ * Built relative to `now` so the demo never shows dates in the past.
+ */
+export function seedDecide(now: Date = new Date()): TripDecide {
+  const day = (n: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + n)).toISOString().slice(0, 10);
+  return {
+    dates: [
+      { id: 'seed-d1', start: day(45), end: day(49), by: '2' },
+      { id: 'seed-d2', start: day(59), end: day(63), by: '3' },
+    ],
+    dateVotes: { 'seed-d1': ['2', '3'], 'seed-d2': ['3'] },
+    budgetPerPerson: null,
+    voteBy: day(3),
+  };
+}
+
 /** Demo pot — You and Maya have chipped in; Ben hasn't yet. */
 export const fund: FundEntry[] = [
   { id: 1, memberId: 1, kind: 'contribution', amount: 200, at: '2026-08-20T10:00:00Z' },
@@ -148,8 +180,8 @@ export const fund: FundEntry[] = [
 export const activity: ActivityItem[] = [
   { who: 'Maya', what: 'moved teamLab Planets to Must-do', when: 'yesterday' },
   { who: 'Ben', what: 'imported 3 spots from a TikTok reel', when: 'yesterday' },
-  { who: 'Maya', what: 'reacted 💍 to the Park Slope 2BR', when: '2 days ago' },
-  { who: 'Ben', what: 'added Bonnie’s to Date Night', when: '3 days ago' },
+  { who: 'Maya', what: 'reacted 💍 to the Park Slope 2BR', when: '2 days ago', area: 'nest' },
+  { who: 'Ben', what: 'added Bonnie’s to Date Night', when: '3 days ago', area: 'table' },
 ];
 
 export interface GazetteerEntry {

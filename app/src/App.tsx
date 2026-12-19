@@ -3,6 +3,8 @@ import { useEffect, useRef } from 'react';
 import { AppHeader } from './components/AppHeader';
 import { DeviceFrame } from './components/DeviceFrame';
 import { PricingSheet } from './components/PricingSheet';
+import { ImportSheet } from './components/people/ImportSheet';
+import { PersonSheet } from './components/people/PersonSheet';
 import { TabBar } from './components/TabBar';
 import { Toast } from './components/Toast';
 import { HomeTab } from './screens/HomeTab';
@@ -12,6 +14,7 @@ import { TableTab } from './screens/TableTab';
 import { TripTab } from './screens/trip/TripTab';
 import { YouTab } from './screens/YouTab';
 import { AppProvider, useApp } from './store/AppStore';
+import { tabInScope } from './lib/launchScope';
 
 function Shell() {
   const { light, onboarded, tab, tripView, toast } = useApp();
@@ -78,14 +81,16 @@ function Shell() {
               <div key={tab + ':' + tripView} className="tabPane">
                 {tab === 'home' && <HomeTab />}
                 {tab === 'trip' && <TripTab />}
-                {tab === 'nest' && <NestTab />}
-                {tab === 'table' && <TableTab />}
+                {tab === 'nest' && tabInScope('nest') && <NestTab />}
+                {tab === 'table' && tabInScope('table') && <TableTab />}
                 {tab === 'you' && <YouTab />}
               </div>
             </main>
 
             <TabBar />
             <PricingSheet />
+            <PersonSheet />
+            <ImportSheet />
             <Toast message={toast} />
           </>
         )}

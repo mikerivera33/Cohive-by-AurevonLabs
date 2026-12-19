@@ -5,9 +5,15 @@
  * Persistence policy (launch hardening):
  * - Allowed: UI prefs (theme, onboarded), subscription demo state (planTier,
  *   refCode, linked accounts list), and the opaque API session token.
+ * - Device-only People record (`cohive:people`): private notes, how-you-met,
+ *   imported contacts (name, up to 3 emails/phones, company, city — photos,
+ *   birthdays, addresses and notes are dropped at parse), merge/split choices
+ *   and dismissed "For you" cards. Sanitized and capped on ingest, validated on
+ *   read (`sanitizePeopleState`), never sent to the server, cleared from
+ *   You → People & privacy. The people index itself is derived, never stored.
  * - Not persisted: scan paste text, trip spots/members/votes, expenses, nest
  *   reactions — those stay in memory for the session (and on the server when
- *   `/api` is live). Paste/import content is sanitized on ingest and never
+ *   `/api` is live). Scan paste content is sanitized on ingest and never
  *   written to localStorage.
  */
 const PREFIX = 'cohive:';

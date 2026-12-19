@@ -4,6 +4,7 @@ import type { CSSProperties } from 'react';
 import { apiAuthProviders, oauthStartPath, type AuthProviders } from '../lib/api';
 import { chipStyle, memberDot, press } from '../lib/styles';
 import { useApp } from '../store/AppStore';
+import { LAUNCH_SCOPE, WHAT_WE_PLAN } from '../lib/launchScope';
 
 type Step = 'gateway' | 'contact' | 'intro' | 'hive' | 'invite';
 type AuthProvider = 'apple' | 'google' | 'email' | 'phone';
@@ -12,7 +13,10 @@ const SLIDES = [
   {
     kicker: 'Capture',
     title: 'Every idea,\nkept.',
-    body: 'Reels, listings, that bar your cousin swears by — drop a link and your hive files it under trips, homes, or dinners. Nothing dies in the group chat.',
+    body:
+      LAUNCH_SCOPE === 'trips'
+        ? 'Reels, stays, that bar your cousin swears by — drop a link and your hive files it under the trip. Nothing dies in the group chat.'
+        : 'Reels, listings, that bar your cousin swears by — drop a link and your hive files it under trips, homes, or dinners. Nothing dies in the group chat.',
   },
   {
     kicker: 'Vote',
@@ -26,7 +30,7 @@ const SLIDES = [
   },
 ];
 
-const HIVE_KINDS = ['Trip · Bucketlist', 'Home · Nest', 'Dinners · Table'];
+const HIVE_KINDS = LAUNCH_SCOPE === 'trips' ? ['Trip · Bucketlist'] : ['Trip · Bucketlist', 'Home · Nest', 'Dinners · Table'];
 
 const PANE: CSSProperties = {
   flex: 1,
@@ -135,10 +139,8 @@ export function Onboarding() {
   const [slide, setSlide] = useState(0);
   const [hiveName, setHiveName] = useState('');
   const [hiveKind, setHiveKind] = useState(HIVE_KINDS[0]);
-  const [invitees, setInvitees] = useState([
-    { name: 'Maya', color: '#A78BFA' },
-    { name: 'Ben', color: '#34D399' },
-  ]);
+  // Starts empty: whoever is typed here is invited for real (see finishOnboarding).
+  const [invitees, setInvitees] = useState<Array<{ name: string; color: string }>>([]);
   const [newInvite, setNewInvite] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [contact, setContact] = useState('');
@@ -263,7 +265,7 @@ export function Onboarding() {
   const addInvite = () => {
     const n = newInvite.trim();
     if (!n) return;
-    setInvitees((prev) => [...prev, { name: n, color: '#60A5FA' }]);
+    setInvitees((prev) => (prev.some((m) => m.name.toLowerCase() === n.toLowerCase()) ? prev : [...prev, { name: n.slice(0, 40), color: '#60A5FA' }]));
     setNewInvite('');
   };
 
@@ -341,7 +343,7 @@ export function Onboarding() {
             starts here.
           </h1>
           <p style={{ color: 'var(--soft)', fontSize: 15, lineHeight: 1.55, margin: '0 0 28px', maxWidth: '34ch' }}>
-            Sign in to keep trips, homes, and dinners with the people you actually plan with.
+            Sign in to keep {WHAT_WE_PLAN} with the people you actually plan with.
           </p>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }} role="group" aria-label="Sign in options">
@@ -598,7 +600,9 @@ export function Onboarding() {
             first hive.
           </h1>
           <p style={{ color: 'var(--soft)', fontSize: 14.5, margin: '0 0 24px' }}>
-            A hive is a shared space per group — the trip crew, the household, date night.
+            {LAUNCH_SCOPE === 'trips'
+              ? 'A hive is a shared space per group — the trip crew.'
+              : 'A hive is a shared space per group — the trip crew, the household, date night.'}
           </p>
           <input
             value={hiveName}
@@ -607,7 +611,7 @@ export function Onboarding() {
             aria-label="Hive name"
           />
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '16px 0 30px' }}>
-            {HIVE_KINDS.map((k) => (
+            {HIVE_KINDS.length > 1 && HIVE_KINDS.map((k) => (
               <button
                 key={k}
                 type="button"
@@ -687,7 +691,7 @@ export function Onboarding() {
           <button
             type="button"
             className="press ctaBtn"
-            onClick={() => finishOnboarding(hiveName)}
+            onClick={() => finishOnboarding(hiveName, invitees.map((m) => m.name))}
             style={{ ...press(0.98), ...CTA, marginTop: 28 }}
           >
             Enter your hive

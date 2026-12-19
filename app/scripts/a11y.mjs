@@ -67,6 +67,27 @@ console.log('\napp — dark');
 await page.goto(BASE + '/?start=app', { waitUntil: 'networkidle' });
 await page.waitForTimeout(700);
 await scan('hive home');
+// People layer: the Ask view, a person, and the import sheet.
+const peopleScreens = async (suffix) => {
+  await page.getByRole('button', { name: 'People', exact: true }).click();
+  await page.waitForTimeout(400);
+  await scan('people' + suffix);
+  await page.getByRole('button', { name: 'Who owes me', exact: true }).click();
+  await page.waitForTimeout(300);
+  await page.locator('ul .listRow').first().click();
+  await page.waitForTimeout(600);
+  await scan('person sheet' + suffix);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: '+ Add people' }).click();
+  await page.waitForTimeout(600);
+  await scan('import sheet' + suffix);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Plans', exact: true }).click();
+  await page.waitForTimeout(300);
+};
+await peopleScreens('');
 await page.getByRole('button', { name: 'Open fullscreen map of all saved places' }).first().click();
 await page.waitForTimeout(500);
 await scan('fullscreen map');
@@ -79,6 +100,17 @@ for (const v of ['Spots', 'Plan', 'Budget', 'Crew']) {
   await page.waitForTimeout(350);
   await scan('trip · ' + v.toLowerCase());
 }
+// Group decisions: a per-person cap (flags on spots), the date form and the vote-by editor open.
+await page.getByRole('button', { name: 'Budget', exact: true }).click();
+await page.getByLabel('Budget per person').fill('25');
+await page.getByRole('button', { name: 'Set cap' }).click();
+await page.waitForTimeout(300);
+await scan('trip · budget (cap set)');
+await page.getByRole('button', { name: 'Spots', exact: true }).click();
+await page.getByRole('button', { name: '+ Suggest dates' }).click();
+await page.getByRole('button', { name: /Change the vote-by date/ }).click();
+await page.waitForTimeout(350);
+await scan('trip · spots (dates + cap)');
 await tab('Nest');
 await scan('nest');
 await tab('Table');
@@ -96,6 +128,11 @@ await page.getByLabel('Toggle theme').click();
 await page.waitForTimeout(400);
 await tab('Hive');
 await scan('hive home (light)');
+await peopleScreens(' (light)');
+await tab('Trip');
+await page.getByRole('button', { name: 'Spots', exact: true }).click();
+await page.waitForTimeout(350);
+await scan('trip · spots (light)');
 await tab('You');
 await scan('you (light)');
 

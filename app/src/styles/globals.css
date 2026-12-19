@@ -490,6 +490,16 @@ a:hover {
   .cv-atmosphere__glow {
     animation: none !important;
   }
+  /* Staggered entrances must not wait out their delay when motion is off. */
+  .cv *,
+  .cv *::before,
+  .cv *::after {
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
+  }
+  .nudgeCard.is-leaving {
+    transform: none;
+  }
 }
 
 /* ── Leaflet ──────────────────────────────────────────────────── */
@@ -881,4 +891,176 @@ a:hover {
 
 .cv.light .gw-btn--contact:hover {
   background: rgba(22, 87, 184, 0.09);
+}
+
+/* ── People (hive-first; the Orbit-style layer) ───────────────── */
+
+/* Hex avatar: initials on a member colour. --s is 20/32/44/72, --c the fill.
+   Member colour is a fill only — never text (contrast). */
+.hexAv {
+  --s: 32px;
+  --c: var(--honey);
+  width: var(--s);
+  height: var(--s);
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  background: var(--c);
+  color: #041018;
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: calc(var(--s) * 0.36);
+  letter-spacing: -0.02em;
+  clip-path: polygon(50% 0%, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%);
+}
+/* Ring: a honey hex behind the avatar (for "needs you" people). */
+.hexAvRing {
+  display: inline-grid;
+  place-items: center;
+  padding: 2px;
+  background: var(--honey);
+  clip-path: polygon(50% 0%, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%);
+  flex-shrink: 0;
+}
+
+/* "For you" card — one gradient CTA per viewport, so actions here are ghost. */
+.nudgeCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 14px;
+  margin-bottom: 8px;
+  border-radius: 22px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  animation: cvrise 0.42s var(--ease-spring) both;
+  transition:
+    opacity 0.24s cubic-bezier(0.4, 0, 1, 1),
+    transform 0.24s cubic-bezier(0.4, 0, 1, 1);
+}
+.nudgeCard.is-leaving {
+  opacity: 0;
+  transform: translateX(24px) scale(0.98);
+  pointer-events: none;
+}
+
+/* Where a fact came from — the hive, or only this phone. */
+.srcChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.srcChip--device {
+  color: var(--honey);
+  border-color: var(--lineB);
+}
+
+/* Ask bar: one capsule input with a hex search glyph. */
+.askBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--panelS);
+  border: 1px solid var(--lineB);
+  border-radius: 999px;
+  padding: 0 6px 0 16px;
+  min-height: 48px;
+  transition: border-color 0.25s var(--ease-out), box-shadow 0.25s var(--ease-out);
+}
+.askBar:focus-within {
+  border-color: var(--honey);
+  box-shadow: 0 0 0 3px rgba(78, 180, 255, 0.14);
+}
+.cv .askBar input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 12px 0;
+  outline: none;
+}
+.cv .askBar input:focus {
+  box-shadow: none;
+}
+
+/* Bottom sheet shared by plans, people and import. */
+.cvSheet {
+  position: relative;
+  border: 1px solid var(--lineB);
+  border-radius: 36px 36px 0 0;
+  max-height: 86%;
+  overflow-y: auto;
+  padding: 14px 20px calc(var(--safe-bottom, 16px) + 28px);
+  animation: cvslide 0.48s var(--ease-spring) both;
+  outline: none;
+  background: linear-gradient(180deg, var(--bg2), var(--bg));
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Plans · People segmented switch. */
+.segSwitch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--panelS);
+  border: 1px solid var(--lineB);
+}
+.segSwitch button {
+  min-height: 44px;
+  min-width: 88px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--soft);
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.28s var(--ease-spring), color 0.2s var(--ease-out);
+}
+.segSwitch button[aria-pressed='true'] {
+  background: rgba(78, 180, 255, 0.14);
+  color: var(--honey);
+}
+
+/* A name you can tap to open the person. */
+.personLink {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  /* A 44pt touch target that keeps the line's height: the negative margin
+     takes the extra height back out of the line box. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -13px -2px;
+  vertical-align: baseline;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--lineB);
+  text-underline-offset: 3px;
+}
+.personLink:hover {
+  text-decoration-color: var(--honey);
 }

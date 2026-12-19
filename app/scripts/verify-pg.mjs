@@ -218,6 +218,13 @@ await aok('votes, spots and scan work on the Postgres store', async () => {
   const v = await call('POST', '/api/trips/' + magicTrip + '/votes', { spotId: 1, tier: 'must' }, bo.token);
   assert.equal(v.status, 200);
   assert.equal(v.data.spot.tier, 'must');
+  // Parity with the memory store: voters by member id, on the vote and on read.
+  const boMe = (await call('GET', '/api/trips/' + magicTrip, undefined, bo.token)).data.me;
+  assert.deepEqual(v.data.spot.voters.find((x) => String(x.memberId) === String(boMe)), { memberId: boMe, tier: 'must' });
+  const seenByAda = await call('GET', '/api/trips/' + magicTrip, undefined, ada.token);
+  const spot1 = seenByAda.data.spots.find((x) => x.id === 1);
+  assert.ok(spot1.voters.some((x) => String(x.memberId) === String(boMe) && x.tier === 'must'), 'another member sees the vote');
+  for (const sp of seenByAda.data.spots) for (const x of sp.voters) assert.ok(seenByAda.data.members.some((m) => String(m.id) === String(x.memberId)));
   const s = await call('POST', '/api/trips/' + magicTrip + '/spots', { candidate: { name: '<b>Ramen</b> alley', lat: 999, lng: -999, category: 'food' }, source: 'test' }, ada.token);
   assert.equal(s.status, 201);
   assert.equal(s.data.spot.name, 'Ramen alley');
@@ -394,6 +401,32 @@ await aok('entitlements on Postgres: signed webhook, idempotency, caps, referral
   const ref = await call('POST', '/api/auth/register', { email: 'ref@example.com', name: 'Ref', password: 'hunter2hunter2', ref: me.data.referralCode });
   assert.equal((await call('GET', '/api/auth/me', undefined, ref.data.token)).data.referredBy, bo.user.id);
   delete process.env.COHIVE_BILLING_SECRET;
+});
+
+await aok('decide on Postgres: concurrent proposals all land (row lock), member-keyed, durable', async () => {
+  const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const path = '/api/trips/' + magicTrip + '/decide';
+  const start = await call('GET', '/api/trips/' + magicTrip, undefined, bo.token);
+  assert.deepEqual(start.data.trip.decide.dates, [], 'migration 008 gives every trip an empty decide');
+  const res = await Promise.all([10, 20, 30, 40].map((n) => call('POST', path, { type: 'propose_dates', start: day(n), end: day(n + 2) }, bo.token)));
+  for (const r of res) assert.equal(r.status, 200);
+  const after = await call('GET', '/api/trips/' + magicTrip, undefined, bo.token);
+  assert.equal(after.data.trip.decide.dates.length, 4, 'no proposal lost to a concurrent write');
+  for (const d of after.data.trip.decide.dates) assert.equal(d.by, String(after.data.me), 'keyed by member id');
+  const flips = await Promise.all([0, 1, 2].map(() => call('POST', path, { type: 'toggle_date', id: after.data.trip.decide.dates[0].id }, bo.token)));
+  for (const r of flips) assert.equal(r.status, 200);
+  const flipped = (await call('GET', '/api/trips/' + magicTrip, undefined, bo.token)).data.trip.decide;
+  assert.deepEqual(flipped.dateVotes[flipped.dates[0].id] || [], [], 'three serialised toggles from "available" end unavailable');
+  assert.equal((await call('POST', path, { type: 'propose_dates', start: day(50), end: day(51) }, bo.token)).status, 200);
+  assert.equal((await call('POST', path, { type: 'propose_dates', start: day(60), end: day(61) }, bo.token)).status, 200);
+  assert.equal((await call('POST', path, { type: 'propose_dates', start: day(70), end: day(71) }, bo.token)).status, 409, 'six options at most');
+  assert.equal((await call('POST', path, { type: 'set_budget', amount: 300 }, bo.token)).data.decide.budgetPerPerson, 300);
+  const stranger = (await call('POST', '/api/auth/register', { email: 'decide-stranger@example.com', name: 'S', password: 'correct horse' })).data;
+  assert.equal((await call('POST', path, { type: 'set_budget', amount: 1 }, stranger.token)).status, 403);
+  const again = await createPgStore(seed, { url });
+  const reread = await again.getTrip(magicTrip, bo.user.id);
+  assert.equal(reread.trip.decide.budgetPerPerson, 300, 'a second store instance reads the same decide');
+  assert.equal(reread.trip.decide.dates.length, 6);
 });
 
 await aok('a second store instance on the same database sees everything (durability)', async () => {

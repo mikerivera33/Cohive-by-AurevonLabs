@@ -767,6 +767,73 @@ console.log('\nidentity + invites (memory store)');
     const spent = await call('POST', '/api/invites/' + code + '/accept', {}, other.token);
     assert.equal(spent.status, 410);
   });
+  await aok('voters: members see who voted what, by member id — never a user id; deleted accounts drop out', async () => {
+    const owner = s.demoAuth({ provider: 'email', name: 'VoteOwner' });
+    const added = await call('POST', '/api/trips/1/members', { name: 'Vee' }, owner.token);
+    const slot = added.data.member.id;
+    const vee = s.register({ email: 'vee-votes@example.com', name: 'Vee', password: 'hunter2hunter2' });
+    assert.equal((await call('POST', '/api/invites/' + added.data.invite.code + '/accept', {}, vee.token)).data.joined, true);
+    const cast = await call('POST', '/api/trips/1/votes', { spotId: 2, tier: 'maybe' }, vee.token);
+    assert.equal(cast.status, 200);
+    const mine = cast.data.spot.voters.find((v) => v.memberId === slot);
+    assert.deepEqual(mine, { memberId: slot, tier: 'maybe' }, 'the vote response carries voters');
+    const seen = await call('GET', '/api/trips/1', undefined, owner.token);
+    const spot = seen.data.spots.find((x) => x.id === 2);
+    assert.ok(spot.voters.some((v) => v.memberId === slot && v.tier === 'maybe'), 'another member sees it');
+    for (const sp of seen.data.spots) {
+      for (const v of sp.voters) {
+        assert.ok(seen.data.members.some((m) => String(m.id) === String(v.memberId)), 'every voter is a current member id');
+        assert.notEqual(v.memberId, vee.user.id, 'an invited member is listed by slot, not user id');
+      }
+    }
+    const outsider = s.register({ email: 'vote-peek@example.com', name: 'Peek', password: 'hunter2hunter2' });
+    assert.equal((await call('GET', '/api/trips/1', undefined, outsider.token)).status, 403, 'non-members see nothing');
+    assert.equal((await call('DELETE', '/api/auth/me', undefined, vee.token)).status, 200);
+    const after = await call('GET', '/api/trips/1', undefined, owner.token);
+    assert.ok(!after.data.spots.find((x) => x.id === 2).voters.some((v) => v.memberId === slot), 'deleted account no longer listed');
+    assert.equal(after.data.spots.find((x) => x.id === 2).votes >= 1, true, 'the vote count still stands');
+    const stored = s._snapshot().spotsByTrip['1'].find((x) => x.id === 2);
+    assert.equal('voters' in stored, false, 'voters are computed on read, never stored in the spot row');
+
+  });
+  await aok('decide: dates, per-person budget and vote-by — members only, keyed by member id, persisted, hive version bumps', async () => {
+    const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const owner = s.demoAuth({ provider: 'email', name: 'DecideOwner' });
+    const added = await call('POST', '/api/trips/1/members', { name: 'Dee' }, owner.token);
+    const slot = added.data.member.id;
+    const dee = s.register({ email: 'dee-decide@example.com', name: 'Dee', password: 'hunter2hunter2' });
+    assert.equal((await call('POST', '/api/invites/' + added.data.invite.code + '/accept', {}, dee.token)).data.joined, true);
+    const before = await call('GET', '/api/trips/1', undefined, owner.token);
+    assert.deepEqual(before.data.trip.decide, { dates: [], dateVotes: {}, budgetPerPerson: null, voteBy: null }, 'a trip starts with an empty decide');
+    const v0 = before.data.sync.version;
+    const proposed = await call('POST', '/api/trips/1/decide', { type: 'propose_dates', start: day(30), end: day(34) }, dee.token);
+    assert.equal(proposed.status, 200);
+    const opt = proposed.data.decide.dates[0];
+    assert.equal(opt.by, String(slot), 'the proposer is recorded by member id, not user id');
+    assert.deepEqual(proposed.data.decide.dateVotes[opt.id], [String(slot)], 'proposing marks you available');
+    assert.ok(proposed.data.sync.version > v0, 'a decide change bumps the hive version');
+    const toggled = await call('POST', '/api/trips/1/decide', { type: 'toggle_date', id: opt.id }, owner.token);
+    assert.equal(toggled.data.decide.dateVotes[opt.id].length, 2);
+    assert.equal((await call('POST', '/api/trips/1/decide', { type: 'withdraw_dates', id: opt.id }, owner.token)).status, 403, 'only the proposer withdraws');
+    assert.equal((await call('POST', '/api/trips/1/decide', { type: 'propose_dates', start: day(30), end: day(34) }, owner.token)).status, 409, 'duplicate range refused');
+    assert.equal((await call('POST', '/api/trips/1/decide', { type: 'propose_dates', start: day(-3), end: day(1) }, owner.token)).status, 400, 'past dates refused');
+    assert.equal((await call('POST', '/api/trips/1/decide', { type: 'propose_dates', start: '2026-02-30', end: '2026-03-02' }, owner.token)).status, 400, 'impossible dates refused');
+    assert.equal((await call('POST', '/api/trips/1/decide', { type: 'set_budget', amount: 450 }, owner.token)).data.decide.budgetPerPerson, 450);
+    assert.equal((await call('POST', '/api/trips/1/decide', { type: 'set_budget', amount: -5 }, owner.token)).status, 400);
+    assert.equal((await call('POST', '/api/trips/1/decide', { type: 'set_vote_by', date: day(5) }, owner.token)).data.decide.voteBy, day(5));
+    assert.equal((await call('POST', '/api/trips/1/decide', { type: 'set_vote_by', date: day(-2) }, owner.token)).status, 400, 'a deadline two days back is refused (one day of time-zone slack)');
+    assert.equal((await call('POST', '/api/trips/1/decide', { type: 'drop_table' }, owner.token)).status, 400, 'unknown actions refused');
+    assert.equal((await call('POST', '/api/trips/1/decide', [1, 2], owner.token)).status, 400, 'non-object body refused');
+    const outsider = s.register({ email: 'decide-peek@example.com', name: 'Peek', password: 'hunter2hunter2' });
+    assert.equal((await call('POST', '/api/trips/1/decide', { type: 'set_budget', amount: 1 }, outsider.token)).status, 403, 'non-members cannot change it');
+    assert.equal((await call('POST', '/api/trips/1/decide', { type: 'set_budget', amount: 1 })).status, 401, 'signed-out callers cannot change it');
+    const seen = await call('GET', '/api/trips/1', undefined, dee.token);
+    assert.equal(seen.data.trip.decide.budgetPerPerson, 450, 'another member sees the cap');
+    assert.equal(s._snapshot().trips.find((t) => String(t.id) === '1').decide.dates.length, 1, 'decide is persisted with the trip');
+    const withdrawn = await call('POST', '/api/trips/1/decide', { type: 'withdraw_dates', id: opt.id }, dee.token);
+    assert.equal(withdrawn.data.decide.dates.length, 0);
+    assert.equal(opt.id in withdrawn.data.decide.dateVotes, false, 'withdrawing drops its availability');
+  });
   await aok('account deletion revokes sessions and anonymises memberships', async () => {
     const zed = s.register({ email: 'zed@example.com', name: 'Zed', password: 'hunter2hunter2' });
     const del = await call('DELETE', '/api/auth/me', undefined, zed.token);

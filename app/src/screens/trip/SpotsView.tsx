@@ -2,6 +2,7 @@ import { Reveal } from '../../lib/Reveal';
 import { catChip, catColor, catLabel, chipStyle, press } from '../../lib/styles';
 import { useApp } from '../../store/AppStore';
 import type { Category, Tier } from '../../types';
+import { WhenCard } from './WhenCard';
 
 const TIER_BUTTONS: [Tier, string][] = [
   ['must', 'Must ★'],
@@ -10,13 +11,42 @@ const TIER_BUTTONS: [Tier, string][] = [
 ];
 
 export function SpotsView() {
-  const { spots, setTier, catFilter, setCatFilter } = useApp();
+  const { spots, setTier, catFilter, setCatFilter, decide, budgetFlags, setTripView } = useApp();
+  const cap = decide.budgetPerPerson;
 
   const cats: (Category | 'all')[] = ['all', ...new Set(spots.map((s) => s.category))];
   const visible = spots.filter((s) => catFilter === 'all' || s.category === catFilter);
 
   return (
     <>
+      <WhenCard />
+
+      <div
+        style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--soft)', margin: '0 0 12px' }}
+        aria-live="polite"
+      >
+        <span style={{ flex: 1 }}>
+          {cap === null ? (
+            'No per-person budget yet'
+          ) : (
+            <>
+              Must-dos{' '}
+              <b style={{ color: budgetFlags.mustOver ? 'var(--ink)' : 'var(--soft)' }}>
+                ${budgetFlags.mustTotal} of ${cap}
+              </b>{' '}
+              per person{budgetFlags.mustOver ? ' — over budget' : ''}
+            </>
+          )}
+        </span>
+        <button
+          className="press"
+          onClick={() => setTripView('budget')}
+          style={{ ...press(0.97), background: 'none', border: 'none', color: 'var(--honey)', fontWeight: 600, fontSize: 12, minHeight: 44, cursor: 'pointer' }}
+        >
+          {cap === null ? 'Set budget' : 'Change'}
+        </button>
+      </div>
+
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
         {cats.map((c) => (
           <button
@@ -30,6 +60,8 @@ export function SpotsView() {
           </button>
         ))}
       </div>
+
+      <p style={{ fontSize: 11.5, color: 'var(--soft)', margin: '0 0 10px' }}>Your hive can see how you voted.</p>
 
       {visible.map((s) => (
         <Reveal
@@ -54,6 +86,22 @@ export function SpotsView() {
                 {s.cost ? ' · $' + s.cost : ''}
                 {s.note ? ' · ' + s.note : ''}
               </div>
+              {cap !== null && budgetFlags.overIds.includes(s.id) && (
+                <span
+                  style={{
+                    display: 'inline-block',
+                    marginTop: 5,
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    color: 'var(--ink)',
+                    border: '1px solid var(--amber)',
+                    borderRadius: 999,
+                    padding: '2px 8px',
+                  }}
+                >
+                  Over ${cap}/person
+                </span>
+              )}
             </div>
             <span style={{ fontSize: 11, color: 'var(--soft)', whiteSpace: 'nowrap' }}>▲ {s.votes}</span>
           </div>

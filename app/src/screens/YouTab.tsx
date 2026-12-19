@@ -41,7 +41,7 @@ function AccountRows({ accounts }: { accounts: Account[] }) {
       {accounts.map(([name, color]) => {
         const on = linked.includes(name);
         return (
-          <div key={name} className="listRow">
+          <div key={name} className="listRow acctRow">
             <span
               aria-hidden
               style={{
@@ -86,7 +86,17 @@ function AccountRows({ accounts }: { accounts: Account[] }) {
 }
 
 export function YouTab() {
-  const { planTier, refCode, light, toggleTheme, openPricing, replayOnboarding, say, apiLive, deleteAccount, payHandle, setPayHandle } = useApp();
+  const {
+    planTier, refCode, light, toggleTheme, openPricing, replayOnboarding, say, apiLive, deleteAccount, payHandle, setPayHandle,
+    peopleState, clearPeople, setImportOpen,
+  } = useApp();
+  const saved = {
+    contacts: peopleState.contacts.length,
+    notes: Object.keys(peopleState.notes).length,
+    hidden: peopleState.dismissed.length,
+  };
+  const savedTotal = saved.contacts + saved.notes + saved.hidden;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const [handleDraft, setHandleDraft] = useState(payHandle);
 
   const isFree = planTier === 'Free';
@@ -253,6 +263,44 @@ export function YouTab() {
       <AccountRows accounts={SOCIAL_ACCOUNTS} />
 
       <h2 className="sectionTitle" style={{ margin: '24px 0 4px' }}>
+        People &amp; privacy
+      </h2>
+      <div className="listRow" style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 4 }}>
+        <span>
+          {plural(saved.contacts, 'contact', 'contacts')} · {plural(saved.notes, 'private note', 'private notes')} on this phone
+        </span>
+        <span style={{ fontSize: 12, color: 'var(--soft)', lineHeight: 1.5 }}>
+          Nobody is notified. Stays on this phone. People don’t move to a new phone. What your hive sees comes from the hive itself — your votes, reactions and what you put in the pot.
+        </span>
+      </div>
+      <button
+        type="button"
+        className="press listRow"
+        onClick={() => setImportOpen(true)}
+        style={{ ...press(0.98), width: '100%', textAlign: 'left', background: 'none', border: 'none', borderBottom: '1px solid var(--line)', color: 'var(--ink)', minHeight: 48, fontFamily: "'Outfit', system-ui, sans-serif", cursor: 'pointer' }}
+      >
+        Add people from contacts
+        <span aria-hidden style={{ marginLeft: 'auto', color: 'var(--soft)' }}>
+          ›
+        </span>
+      </button>
+      <button
+        type="button"
+        className="press listRow"
+        disabled={!savedTotal}
+        onClick={() => {
+          const parts = [plural(saved.contacts, 'contact', 'contacts'), plural(saved.notes, 'note', 'notes')];
+          if (window.confirm(`Delete ${parts.join(' and ')} from this phone? This can’t be undone. Your hive’s trips and money are not touched.`)) {
+            clearPeople();
+            say('People data removed from this phone');
+          }
+        }}
+        style={{ ...press(0.98), width: '100%', textAlign: 'left', background: 'none', border: 'none', borderBottom: '1px solid var(--line)', color: 'var(--soft)', minHeight: 48, fontFamily: "'Outfit', system-ui, sans-serif", cursor: savedTotal ? 'pointer' : 'default', opacity: savedTotal ? 1 : 0.7 }}
+      >
+        {savedTotal ? `Delete all people data on this phone (${savedTotal})` : 'No people data on this phone'}
+      </button>
+
+      <h2 className="sectionTitle" style={{ margin: '24px 0 4px' }}>
         Preferences
       </h2>
       <div
@@ -370,7 +418,10 @@ export function YouTab() {
           className="press"
           onClick={() => {
             if (window.confirm('Delete your Cohive account? Your sign-in is revoked and your profile is erased. Shared trip records keep a "Deleted member" placeholder so balances still add up.')) {
-              void deleteAccount();
+              // Ask before clearing what's only on this phone — OK removes, Cancel keeps.
+              const n = saved.contacts + saved.notes;
+              const keepPeople = n > 0 && !window.confirm(`Also remove ${plural(n, 'saved person and note', 'saved people and notes')} from this phone? OK removes them; Cancel keeps them.`);
+              void deleteAccount({ keepPeople });
             }
           }}
           style={{
