@@ -17,7 +17,7 @@ A React 18 + TypeScript + Vite mobile app, Capacitor-ready for iOS/Android.
 npm install
 npm run dev            # http://localhost:5173
 npm run build          # tsc --noEmit + vite build
-npm run verify:engine  # 56 engine property checks (itinerary, money ledger, group decisions)
+npm run verify:engine  # 57 engine property checks (itinerary, money ledger, group decisions)
 npm run verify:people  # 45 People-layer checks (index, ask, For you + vote-by reminders, contact import, privacy boundaries)
 npm run verify:api     # 65 API checks on the memory store (auth, identity hardening, ACL, money, invites, magic links, hives, entitlements, voters, decide)
 npm run verify:pg      # 23 checks against a real Postgres (needs DATABASE_URL) — concurrency, durability, hives, entitlements, voters, decide

@@ -44,7 +44,7 @@ jobs:
       - name: Typecheck + production build
         run: npm run build
 
-      - name: Engine property checks — itinerary, ledger, group decisions (56)
+      - name: Engine property checks — itinerary, ledger, group decisions (57)
         run: npm run verify:engine
 
       - name: People layer — index, ask, For you, contacts, privacy (45)

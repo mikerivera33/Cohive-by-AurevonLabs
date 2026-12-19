@@ -29,6 +29,7 @@ import {
   rankDates,
   sanitizeDecide,
   voteByState,
+  DECIDE_LIMITS,
 } from '../src/engine/decide.ts';
 import type { DecideAction, TripDecide } from '../src/engine/decide.ts';
 import type { Pace, PlanVisit } from '../src/types.ts';
@@ -332,6 +333,21 @@ console.log('\ndecide — dates, per-person budget, vote by');
     assert.equal(e({ type: 'propose_dates', start: '<b>', end: '1' } as DecideAction), 'invalid_dates');
     assert.equal(e({ type: 'nope' } as unknown as DecideAction), 'invalid_action');
     assert.equal(e({ type: 'propose_dates', start: '2026-12-17', end: '2026-12-17' }), undefined, 'today is fine');
+    assert.equal(e({ type: 'propose_dates', start: '2026-12-16', end: '2026-12-18' }), undefined, 'yesterday in UTC is still today west of UTC');
+    assert.equal(e({ type: 'propose_dates', start: '2026-12-15', end: '2026-12-18' }), 'dates_out_of_range');
+  });
+
+  ok('reserved option ids are dropped; a full option refuses a new voter instead of silently ignoring them', () => {
+    const s = sanitizeDecide({ dates: [{ id: '__proto__', start: '2027-01-01', end: '2027-01-02', by: '1' }, { id: 'constructor', start: '2027-01-03', end: '2027-01-04', by: '1' }] });
+    assert.equal(s.dates.length, 0);
+    assert.equal((applyDecide(emptyDecide(), { type: 'propose_dates', start: '2027-01-01', end: '2027-01-02' }, 1, { newId: '__proto__', now: NOW }) as { error: string }).error, 'invalid_option_id');
+    let st = must(run(emptyDecide(), { type: 'propose_dates', start: '2027-03-01', end: '2027-03-05' }, 0));
+    const id = st.dates[0].id;
+    st = { ...st, dateVotes: { [id]: Array.from({ length: DECIDE_LIMITS.maxVotersPerOption }, (_, i) => String(i)) } };
+    const full = run(st, { type: 'toggle_date', id }, 'late') as { error: string; status: number };
+    assert.equal(full.error, 'voter_limit');
+    assert.equal(full.status, 409);
+    assert.equal(must(run(st, { type: 'toggle_date', id }, '5')).dateVotes[id].length, DECIDE_LIMITS.maxVotersPerOption - 1, 'leaving still works when full');
   });
 
   ok('availability toggles per member; only the proposer withdraws an option', () => {
@@ -393,7 +409,8 @@ console.log('\ndecide — dates, per-person budget, vote by');
   });
 
   ok('vote-by: future or today only; reminders count whole days', () => {
-    assert.equal((run(emptyDecide(), { type: 'set_vote_by', date: '2026-12-16' }, 1) as { error: string }).error, 'deadline_out_of_range');
+    assert.equal((run(emptyDecide(), { type: 'set_vote_by', date: '2026-12-15' }, 1) as { error: string }).error, 'deadline_out_of_range');
+    assert.equal(must(run(emptyDecide(), { type: 'set_vote_by', date: '2026-12-16' }, 1)).voteBy, '2026-12-16', 'one day of time-zone slack');
     assert.equal((run(emptyDecide(), { type: 'set_vote_by', date: 'soon' }, 1) as { error: string }).error, 'invalid_deadline');
     assert.equal(must(run(emptyDecide(), { type: 'set_vote_by', date: '2026-12-20' }, 1)).voteBy, '2026-12-20');
     assert.deepEqual(voteByState('2026-12-17', NOW), { daysLeft: 0, closed: false, label: 'Voting closes today' });
@@ -401,6 +418,7 @@ console.log('\ndecide — dates, per-person budget, vote by');
     assert.equal(voteByState('2026-12-20', NOW)?.label, 'Voting closes in 3 days');
     assert.equal(voteByState('2026-12-01', NOW)?.closed, true);
     assert.equal(voteByState(null, NOW), null);
+    assert.equal(voteByState('2026-12-17', NOW, '2026-12-16')?.label, 'Voting closes tomorrow', "the member's own calendar day wins");
   });
 
   ok('sanitize salvages valid parts of damaged state and never throws', () => {

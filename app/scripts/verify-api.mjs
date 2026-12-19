@@ -821,7 +821,7 @@ console.log('\nidentity + invites (memory store)');
     assert.equal((await call('POST', '/api/trips/1/decide', { type: 'set_budget', amount: 450 }, owner.token)).data.decide.budgetPerPerson, 450);
     assert.equal((await call('POST', '/api/trips/1/decide', { type: 'set_budget', amount: -5 }, owner.token)).status, 400);
     assert.equal((await call('POST', '/api/trips/1/decide', { type: 'set_vote_by', date: day(5) }, owner.token)).data.decide.voteBy, day(5));
-    assert.equal((await call('POST', '/api/trips/1/decide', { type: 'set_vote_by', date: day(-1) }, owner.token)).status, 400);
+    assert.equal((await call('POST', '/api/trips/1/decide', { type: 'set_vote_by', date: day(-2) }, owner.token)).status, 400, 'a deadline two days back is refused (one day of time-zone slack)');
     assert.equal((await call('POST', '/api/trips/1/decide', { type: 'drop_table' }, owner.token)).status, 400, 'unknown actions refused');
     assert.equal((await call('POST', '/api/trips/1/decide', [1, 2], owner.token)).status, 400, 'non-object body refused');
     const outsider = s.register({ email: 'decide-peek@example.com', name: 'Peek', password: 'hunter2hunter2' });

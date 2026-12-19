@@ -53,6 +53,9 @@ export type DecideResult = { decide: TripDecide } | { error: string; status: num
 const DAY_MS = 86_400_000;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const OPTION_ID = /^[A-Za-z0-9_-]{1,32}$/;
+/** Ids that would collide with Object.prototype when used as dateVotes keys. */
+const RESERVED_IDS = new Set(['__proto__', 'constructor', 'prototype']);
+const isOptionId = (v: unknown): v is string => typeof v === 'string' && OPTION_ID.test(v) && !RESERVED_IDS.has(v);
 
 export const emptyDecide = (): TripDecide => ({ dates: [], dateVotes: {}, budgetPerPerson: null, voteBy: null });
 
@@ -65,6 +68,16 @@ export function dayMs(iso: unknown): number {
 
 /** Today in UTC as YYYY-MM-DD — callers pass `now` so tests stay deterministic. */
 export const todayOf = (now: Date): string => now.toISOString().slice(0, 10);
+
+/** Today on this device's calendar, YYYY-MM-DD. Date pickers and reminders use it, not UTC. */
+export const localTodayOf = (now: Date): string =>
+  `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+/**
+ * The server judges "today" in UTC, but a member west of UTC can still be on
+ * yesterday's date. One day of slack lets them pick their own today.
+ */
+const TZ_GRACE_DAYS = 1;
 
 const isBudget = (v: unknown): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= DECIDE_LIMITS.maxBudget;
@@ -85,7 +98,7 @@ export function sanitizeDecide(raw: unknown): TripDecide {
       const o = d as Record<string, unknown>;
       const s = dayMs(o.start);
       const e = dayMs(o.end);
-      if (typeof o.id !== 'string' || !OPTION_ID.test(o.id) || seen.has(o.id)) continue;
+      if (!isOptionId(o.id) || seen.has(o.id)) continue;
       if (!Number.isFinite(s) || !Number.isFinite(e) || e < s || (e - s) / DAY_MS > DECIDE_LIMITS.maxSpanDays) continue;
       seen.add(o.id);
       out.dates.push({ id: o.id, start: o.start as string, end: o.end as string, by: String(o.by ?? '').slice(0, 64) });
@@ -119,6 +132,7 @@ export function applyDecide(
   const state = sanitizeDecide(current);
   const me = String(actor);
   const today = dayMs(todayOf(opts.now));
+  const earliest = today - TZ_GRACE_DAYS * DAY_MS;
   const latest = today + DECIDE_LIMITS.maxAheadDays * DAY_MS;
   const a = action as Partial<Record<string, unknown>> & { type?: unknown };
 
@@ -127,11 +141,11 @@ export function applyDecide(
       const s = dayMs(a.start);
       const e = dayMs(a.end);
       if (!Number.isFinite(s) || !Number.isFinite(e) || e < s) return fail('invalid_dates');
-      if (s < today || e > latest) return fail('dates_out_of_range');
+      if (s < earliest || e > latest) return fail('dates_out_of_range');
       if ((e - s) / DAY_MS > DECIDE_LIMITS.maxSpanDays) return fail('dates_too_long');
       if (state.dates.length >= DECIDE_LIMITS.dates) return fail('date_limit', 409);
       if (state.dates.some((d) => d.start === a.start && d.end === a.end)) return fail('duplicate_dates', 409);
-      if (!OPTION_ID.test(opts.newId) || state.dates.some((d) => d.id === opts.newId)) return fail('invalid_option_id', 500);
+      if (!isOptionId(opts.newId) || state.dates.some((d) => d.id === opts.newId)) return fail('invalid_option_id', 500);
       const option: DateOption = { id: opts.newId, start: a.start as string, end: a.end as string, by: me };
       // Proposing a range means you can make it.
       return { decide: { ...state, dates: [...state.dates, option], dateVotes: { ...state.dateVotes, [option.id]: [me] } } };
@@ -148,9 +162,11 @@ export function applyDecide(
       const option = state.dates.find((d) => d.id === a.id);
       if (!option) return fail('option_not_found', 404);
       const voters = state.dateVotes[option.id] ?? [];
-      const next = voters.includes(me) ? voters.filter((v) => v !== me) : [...voters, me];
+      const joining = !voters.includes(me);
+      if (joining && voters.length >= DECIDE_LIMITS.maxVotersPerOption) return fail('voter_limit', 409);
+      const next = joining ? [...voters, me] : voters.filter((v) => v !== me);
       const dateVotes = { ...state.dateVotes };
-      if (next.length) dateVotes[option.id] = next.slice(0, DECIDE_LIMITS.maxVotersPerOption);
+      if (next.length) dateVotes[option.id] = next;
       else delete dateVotes[option.id];
       return { decide: { ...state, dateVotes } };
     }
@@ -163,7 +179,7 @@ export function applyDecide(
       if (a.date === null) return { decide: { ...state, voteBy: null } };
       const d = dayMs(a.date);
       if (!Number.isFinite(d)) return fail('invalid_deadline');
-      if (d < today || d > latest) return fail('deadline_out_of_range');
+      if (d < earliest || d > latest) return fail('deadline_out_of_range');
       return { decide: { ...state, voteBy: a.date as string } };
     }
     default:
@@ -223,10 +239,12 @@ export interface VoteByState {
   label: string;
 }
 
-export function voteByState(voteBy: string | null, now: Date): VoteByState | null {
+/** `today` defaults to UTC; the app passes `localTodayOf(now)` so "closes today" matches the member's calendar. */
+export function voteByState(voteBy: string | null, now: Date, today: string = todayOf(now)): VoteByState | null {
   const d = dayMs(voteBy);
-  if (!Number.isFinite(d)) return null;
-  const daysLeft = Math.round((d - dayMs(todayOf(now))) / DAY_MS);
+  const t = dayMs(today);
+  if (!Number.isFinite(d) || !Number.isFinite(t)) return null;
+  const daysLeft = Math.round((d - t) / DAY_MS);
   if (daysLeft < 0) return { daysLeft, closed: true, label: 'Voting closed' };
   const label = daysLeft === 0 ? 'Voting closes today' : daysLeft === 1 ? 'Voting closes tomorrow' : `Voting closes in ${daysLeft} days`;
   return { daysLeft, closed: false, label };

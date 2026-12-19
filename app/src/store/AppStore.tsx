@@ -19,7 +19,7 @@ import {
   withdrawable,
 } from '../engine/ledger';
 import type { LedgerSummary, Transfer } from '../engine/ledger';
-import { applyDecide, budgetCheck, datesAwaiting, emptyDecide, rankDates, sanitizeDecide, voteByState } from '../engine/decide';
+import { applyDecide, budgetCheck, datesAwaiting, emptyDecide, localTodayOf, rankDates, sanitizeDecide, voteByState } from '../engine/decide';
 import type { BudgetCheck, DecideAction, RankedDate, TripDecide } from '../engine/decide';
 import * as seed from '../engine/seed';
 import { buildPeopleIndex } from '../engine/people/index';
@@ -319,6 +319,7 @@ const DECIDE_ERRORS: Record<string, string> = {
   dates_out_of_range: 'Pick dates from today up to 3 years out',
   dates_too_long: 'Keep each option to 60 days or less',
   date_limit: 'Up to 6 date options per trip',
+  voter_limit: 'This option has the most replies it can hold',
   duplicate_dates: 'Those dates are already on the list',
   option_not_found: 'Those dates were removed',
   forbidden: 'Only whoever proposed those dates can remove them',
@@ -1514,7 +1515,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () =>
       buildNudges(
         people,
-        { meId, tripKey: currentTripId, unvotedSpots, datesAwaiting: datesAwaitingMe, voteBy: voteByState(decide.voteBy, new Date()) },
+        { meId, tripKey: currentTripId, unvotedSpots, datesAwaiting: datesAwaitingMe, voteBy: voteByState(decide.voteBy, new Date(), localTodayOf(new Date())) },
         peopleState.dismissed,
         new Date()
       ),

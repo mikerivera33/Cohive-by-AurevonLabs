@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
 
-import { rangeLabel, todayOf, voteByState } from '../../engine/decide';
+import { localTodayOf, rangeLabel, voteByState } from '../../engine/decide';
 import { press } from '../../lib/styles';
 import { useApp } from '../../store/AppStore';
 
@@ -56,11 +56,12 @@ export function WhenCard() {
   const [editingVoteBy, setEditingVoteBy] = useState(false);
   const [voteByDraft, setVoteByDraft] = useState('');
 
-  const today = todayOf(new Date());
+  const now = new Date();
+  const today = localTodayOf(now);
   const me = String(meId);
   const memberCount = members.length;
   const nameOf = (id: string) => (id === me ? 'You' : members.find((m) => String(m.id) === id)?.name ?? 'Someone');
-  const deadline = voteByState(decide.voteBy, new Date());
+  const deadline = voteByState(decide.voteBy, now, today);
 
   const onPropose = async () => {
     if (await decideAction({ type: 'propose_dates', start: from, end: to || from })) {
