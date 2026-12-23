@@ -1,6 +1,7 @@
 import type { MapMarker } from '../components/MapView';
 import type { Listing, Restaurant, Spot } from '../types';
 import { clampLat, clampLng, hasValidCoords } from './coords';
+import { isTrips } from './edition';
 import { catColor } from './styles';
 
 /** Nest listings — violet to match Nest accent. */
@@ -31,6 +32,9 @@ export function collectSavedPlaceMarkers({ spots, nest, table }: SavedPlacesInpu
       kind: 'trip',
     });
   }
+
+  // The Trips edition (v1) has no Nest or Table.
+  if (isTrips) return out;
 
   for (const n of nest) {
     if (!hasValidCoords(n.lat, n.lng)) continue;

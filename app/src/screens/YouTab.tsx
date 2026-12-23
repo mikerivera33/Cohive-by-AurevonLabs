@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { copyText } from '../lib/clipboard';
+import { EDITION, switchEdition } from '../lib/edition';
 import { press } from '../lib/styles';
 import { useApp } from '../store/AppStore';
 
@@ -125,7 +126,53 @@ export function YouTab() {
           <b className="grot" style={{ fontSize: 18 }}>
             Mike
           </b>
-          <div style={{ fontSize: 12, color: 'var(--soft)' }}>3 hives · 1 active trip</div>
+          <div style={{ fontSize: 12, color: 'var(--soft)' }}>{EDITION === 'trips' ? '1 trip in planning' : '3 hives · 1 active trip'}</div>
+        </div>
+      </div>
+
+      <div
+        className="panelCard"
+        style={{ border: '1px solid var(--lineB)', borderRadius: 24, padding: 14, marginBottom: 16 }}
+        data-testid="edition-switch"
+      >
+        <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '.18em', textTransform: 'uppercase', color: 'var(--soft)' }}>
+          Demo edition
+        </div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+          {(
+            [
+              ['trips', 'Trips · v1', 'Trip planning only'],
+              ['full', 'Full Cohive', 'Trips, homes, dinners'],
+            ] as const
+          ).map(([id, label, sub]) => {
+            const on = EDITION === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                className="press grot"
+                aria-pressed={on}
+                aria-label={'Demo edition: ' + (id === 'trips' ? 'v1' : 'full')}
+                onClick={() => (on ? undefined : switchEdition(id))}
+                style={{
+                  ...press(0.96),
+                  flex: 1,
+                  minHeight: 56,
+                  borderRadius: 18,
+                  cursor: on ? 'default' : 'pointer',
+                  border: on ? 'none' : '1px solid var(--line)',
+                  background: on ? 'var(--grad)' : 'transparent',
+                  color: on ? 'var(--onGrad)' : 'var(--ink)',
+                  boxShadow: on ? 'var(--glow)' : 'none',
+                  fontWeight: 700,
+                  fontSize: 12.5,
+                }}
+              >
+                {label}
+                <span style={{ display: 'block', fontSize: 10, fontWeight: 500, opacity: 0.8, marginTop: 2 }}>{sub}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 

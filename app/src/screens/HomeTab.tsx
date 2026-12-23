@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 
 import { MapPreview } from '../components/MapPreview';
 import type { MapMarker } from '../components/LazyMap';
+import { isTrips } from '../lib/edition';
 import { Reveal } from '../lib/Reveal';
 import { catColor, memberDot, press } from '../lib/styles';
 import { TOKYO_CENTER } from '../engine/seed';
@@ -43,7 +44,7 @@ export function HomeTab() {
     [spots]
   );
 
-  const cards: HiveCard[] = [
+  const allCards: HiveCard[] = [
     {
       name: hive.name,
       kind: 'Bucketlist · Trip',
@@ -82,13 +83,26 @@ export function HomeTab() {
     },
   ];
 
+  const cards = isTrips ? allCards.filter((c) => c.tab === 'trip') : allCards;
+  // v1 feed: trip activity only (live imports first, then the seeded vote history).
+  const feed = isTrips
+    ? [
+        ...activity.filter((a) => a.when === 'just now'),
+        { who: 'Maya', what: 'voted must-have on the Shibuya loft', when: '2h ago' },
+        { who: 'Ben', what: 'added a capsule hotel from an Instagram Reel', when: 'yesterday' },
+        { who: 'Maya', what: 'can make Sep 1 – 4 and Oct 8 – 11', when: 'yesterday' },
+      ].slice(0, 4)
+    : activity;
+
   return (
     <div style={{ animation: 'cvrise .4s cubic-bezier(.2,.9,.25,1.1) both' }}>
       <h1 className="grot" style={{ fontWeight: 700, fontSize: 29, letterSpacing: '-.03em', margin: '8px 0 4px' }}>
         {greeting()}
       </h1>
       <p style={{ color: 'var(--soft)', fontSize: 14, margin: '0 0 16px' }}>
-        Three hives are buzzing. Here’s where the plans stand.
+        {isTrips
+          ? 'Your crew is deciding Tokyo. Votes close soon, so add yours.'
+          : 'Three hives are buzzing. Here’s where the plans stand.'}
       </p>
 
       <MapPreview
@@ -285,7 +299,7 @@ export function HomeTab() {
       <h2 className="sectionTitle" style={{ margin: '28px 0 4px' }}>
         Hive activity
       </h2>
-      {activity.map((a, i) => (
+      {feed.map((a, i) => (
         <Reveal
           key={a.who + a.what + i}
           style={{

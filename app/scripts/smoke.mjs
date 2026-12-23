@@ -470,7 +470,7 @@ await check('light mode swaps the map tiles', async () => {
   await tap('Map');
   await page.waitForTimeout(600);
   const src = await page.locator('#map-trip .leaflet-tile').first().getAttribute('src', { timeout: 8000 });
-  if (!src.includes('light_all')) throw new Error('tiles still dark: ' + src);
+  if (!src.includes('Light_Gray')) throw new Error('tiles still dark: ' + src);
 });
 await check('theme + plan survive a reload', async () => {
   await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
+import { isTrips } from '../lib/edition';
 import { NEST_MARKER_COLOR, TABLE_MARKER_COLOR } from '../lib/savedPlaces';
 import { WORLD_CENTER, WORLD_ZOOM } from '../lib/mapDefaults';
 import { LazyMap } from './LazyMap';
@@ -78,7 +79,7 @@ export function FullscreenMap({ open, onClose, markers, light }: FullscreenMapPr
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 className="grot mapFullscreen__title">All saved places</h2>
           <p className="mapFullscreen__sub">
-            {markers.length} pin{markers.length === 1 ? '' : 's'} · Trip, Nest &amp; Table
+            {markers.length} pin{markers.length === 1 ? '' : 's'} · {isTrips ? 'Tokyo trip' : 'Trip, Nest & Table'}
           </p>
         </div>
       </div>
@@ -98,8 +99,8 @@ export function FullscreenMap({ open, onClose, markers, light }: FullscreenMapPr
 
       <div className="mapFullscreen__legend">
         <LegendDot color="var(--honey)" label={`Trip ${tripN}`} />
-        <LegendDot color={NEST_MARKER_COLOR} label={`Nest ${nestN}`} />
-        <LegendDot color={TABLE_MARKER_COLOR} label={`Table ${tableN}`} />
+        {!isTrips && <LegendDot color={NEST_MARKER_COLOR} label={`Nest ${nestN}`} />}
+        {!isTrips && <LegendDot color={TABLE_MARKER_COLOR} label={`Table ${tableN}`} />}
       </div>
     </div>,
     host
