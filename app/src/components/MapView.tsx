@@ -34,13 +34,15 @@ interface MapViewProps {
   fitMarkers?: boolean;
 }
 
+// CARTO's basemaps now answer every keyless request with an "API key
+// required" tile, so the maps use Esri's keyless gray canvas instead.
 const TILES = {
-  dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-  light: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  dark: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+  light: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
 };
 
 const ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+  'Tiles &copy; <a href="https://www.esri.com">Esri</a> &mdash; Esri, HERE, Garmin, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 function applyView(map: L.Map, points: [number, number][], fit: boolean, fallback: [number, number], zoom: number) {
   if (!fit) {
@@ -98,7 +100,7 @@ export function MapView({
     mapRef.current = map;
     tilesRef.current = L.tileLayer(light ? TILES.light : TILES.dark, {
       maxZoom: 20,
-      maxNativeZoom: 18,
+      maxNativeZoom: 16,
       minZoom: 1,
       attribution: ATTRIBUTION,
       // Worldwide coverage; no region lock.
