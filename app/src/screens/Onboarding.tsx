@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 
+import { isTrips } from '../lib/edition';
 import { apiAuthProviders, oauthStartPath, type AuthProviders } from '../lib/api';
 import { chipStyle, memberDot, press } from '../lib/styles';
 import { useApp } from '../store/AppStore';
@@ -12,12 +13,16 @@ const SLIDES = [
   {
     kicker: 'Capture',
     title: 'Every idea,\nkept.',
-    body: 'Reels, listings, that bar your cousin swears by — drop a link and your hive files it under trips, homes, or dinners. Nothing dies in the group chat.',
+    body: isTrips
+      ? 'Airbnbs, hotels, that Reel of the ramen spot. Drop a link and it lands in your trip with a preview. Nothing dies in the group chat.'
+      : 'Reels, listings, that bar your cousin swears by — drop a link and your hive files it under trips, homes, or dinners. Nothing dies in the group chat.',
   },
   {
     kicker: 'Vote',
     title: 'Decide without\na debate.',
-    body: 'Vote in tiers — must, maybe, if there’s time. The shortlist writes itself; no one has to play chair.',
+    body: isTrips
+      ? 'Like, pass or must-have. Vote on dates and stays before a deadline, with everyone’s budget respected. No one has to play chair.'
+      : 'Vote in tiers — must, maybe, if there’s time. The shortlist writes itself; no one has to play chair.',
   },
   {
     kicker: 'Book',
@@ -26,7 +31,7 @@ const SLIDES = [
   },
 ];
 
-const HIVE_KINDS = ['Trip · Bucketlist', 'Home · Nest', 'Dinners · Table'];
+const HIVE_KINDS = isTrips ? ['Trip · Friends', 'Trip · Couple', 'Trip · Family'] : ['Trip · Bucketlist', 'Home · Nest', 'Dinners · Table'];
 
 const PANE: CSSProperties = {
   flex: 1,

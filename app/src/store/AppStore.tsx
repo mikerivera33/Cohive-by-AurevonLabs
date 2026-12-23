@@ -55,6 +55,7 @@ import {
   apiCompleteHandoff,
 } from '../lib/api';
 import { fireConfetti } from '../lib/confetti';
+import { isTrips } from '../lib/edition';
 import { money } from '../lib/money';
 import { sanitizeImportText } from '../lib/sanitize';
 import { isBool, isShortString, isStringArray, load, save } from '../lib/storage';
@@ -193,6 +194,8 @@ interface AppStore {
   /* trip interactions */
   addedIds: string[];
   setTier: (id: number, tier: Tier) => void;
+  /** Set tiers outright (v1 voting → plan). `null` clears a spot's tier. */
+  applyTiers: (tiers: Record<number, Tier | null>) => void;
   addSpotFromScan: (candidate: ScanCandidate, source: string) => void;
   /** Logs a split expense; false when it was refused (bad amount, pot shortfall). */
   addExpense: (label: string, amount: number, opts?: ExpenseOpts) => boolean;
@@ -284,8 +287,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => save('onboarded', onboarded), [onboarded]);
 
   /* ── navigation ───────────────────────────────────────────── */
-  const [tab, setTab] = useState<TabId>('home');
-  const [tripView, setTripView] = useState<TripView>('map');
+  const [tab, setTabRaw] = useState<TabId>('home');
+  // The Trips edition (v1) has no Nest or Table; never land on them.
+  const setTab = useCallback((t: TabId) => setTabRaw(isTrips && (t === 'nest' || t === 'table') ? 'home' : t), []);
+  const [tripView, setTripView] = useState<TripView>(isTrips ? 'decide' : 'map');
 
   /* ── hive data ────────────────────────────────────────────── */
   const [spots, setSpots] = useState<Spot[]>(() => seed.tripSpots.map((s) => ({ ...s })));
@@ -702,6 +707,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [say]
   );
+
+  const applyTiers = useCallback((tiers: Record<number, Tier | null>) => {
+    const tripId = apiTripIdRef.current;
+    const changed = spotsRef.current.filter((sp) => sp.id in tiers && sp.tier !== tiers[sp.id]);
+    // v1: a spot nobody wants (null) sits out of the plan; a tiered one is back in.
+    setSpots((prev) => prev.map((sp) => (sp.id in tiers ? { ...sp, tier: tiers[sp.id], skipped: tiers[sp.id] === null } : sp)));
+    if (apiLiveRef.current && tripId) {
+      for (const sp of changed) {
+        void apiCastVote(tripId, sp.id, tiers[sp.id]).catch(() => undefined);
+      }
+    }
+  }, []);
 
   const addSpotFromScan = useCallback(
     (c: ScanCandidate, source: string) => {
@@ -1372,6 +1389,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       table,
       addedIds,
       setTier,
+      applyTiers,
       addSpotFromScan,
       addExpense,
       contribute,
@@ -1423,7 +1441,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       signInWithMagic, deleteAccount, pendingInvite, joinInvite, inviteLinkFor,
       tripMeta, spots, expenses, members, fund, ledger, meId, activity, nest, table, addedIds,
       hive, currentTripId, switchTrip, createTrip, addListing, addRestaurant, setTried,
-      setTier, addSpotFromScan, addExpense, contribute, withdraw, settle, voidExpense, payHandle, setPayHandle, addMember, toggleReaction,
+      setTier, applyTiers, addSpotFromScan, addExpense, contribute, withdraw, settle, voidExpense, payHandle, setPayHandle, addMember, toggleReaction,
       scanText, scanning, scanResult, scan,
       catFilter, tableFilter, expLabel, expAmt,
       planDays, pace, plan, building, buildStage, generate,

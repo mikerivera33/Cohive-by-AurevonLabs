@@ -210,4 +210,4 @@ export type PlanTier = 'Free' | 'Cohive+' | 'Cohive+ Annual' | 'Platinum';
 
 export type TabId = 'home' | 'trip' | 'nest' | 'table' | 'you';
 
-export type TripView = 'map' | 'spots' | 'plan' | 'budget' | 'crew';
+export type TripView = 'decide' | 'map' | 'spots' | 'plan' | 'budget' | 'crew';

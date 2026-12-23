@@ -25,12 +25,19 @@ npm run smoke          # 80-check browser walkthrough (needs Playwright — see 
 npm run e2e:payments   # 21-check payments walkthrough on an iPhone viewport (pot, tiers, booking gate, iOS tap targets)
 npm run stress         # browser endurance: heap/node/listener tracking, floods, spam
 npm run a11y           # axe audit, all screens, both themes — must stay clean
+npm run e2e:v1         # 25-check walkthrough of the Trips edition (v1)
 ```
 
 CI (`.github/workflows/ci.yml`) runs all of the above plus `npm audit`
 (fails on any vulnerability) and a `cap sync` sanity check on every push/PR.
 
 ## Things future sessions should know
+
+- **Editions**: one build serves two demos. `?edition=trips` is the focused v1 App Genie
+  proposed (trip planning only: like / pass / must-have votes, date voting, per-person
+  limit, voting deadline, AI plan from votes; no Nest, Table or pot). No param, or
+  `?edition=full`, is the full app. See `app/src/lib/edition.ts`; v1 vote state lives in
+  `app/src/store/decideStore.ts`. The You tab has a switch between them.
 
 - **Brand**: Cohive is deliberately its own consumer identity — navy `#0A0F1C` +
   honey amber `#F5A524`, hexagon mark, Space Grotesk/Outfit — with only a small

@@ -16,6 +16,7 @@
     "verify:pg": "npm run build:server && node scripts/verify-pg.mjs",
     "smoke": "node scripts/smoke.mjs",
     "e2e:payments": "node scripts/payments-e2e.mjs",
+    "e2e:v1": "node scripts/v1-e2e.mjs",
     "sync": "npm run build && cap sync",
     "ios": "npm run sync && cap open ios",
     "android": "npm run sync && cap open android",
