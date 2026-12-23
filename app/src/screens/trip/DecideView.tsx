@@ -140,16 +140,19 @@ function VoteRow({ voteKey, label, row }: { voteKey: string; label: string; row:
 }
 
 export function DecideView() {
-  const { spots, members, meId, say, confetti, applyTiers, setTripView, generate, building } = useApp();
-  initDecide(spots.map((s) => s.id)); // idempotent: seeds once per session
+  const { spots, members, meId, say, confetti, applyTiers, setTripView, generate, building, currentTripId, trip, light } = useApp();
+  // TripTab already selected this trip's board; this keeps the view safe on its own.
+  initDecide(currentTripId, spots.map((s) => s.id), /tokyo/i.test(trip.city));
   const d = useDecide();
   const countdown = useCountdown(d.deadline);
   const [link, setLink] = useState('');
 
   const others = members.filter((m) => m.id !== meId);
-  const myVoteCount = Object.values(d.votes).filter((row) => row[meId]).length;
+  const optionKeys = [...spots.map((s) => 'spot:' + s.id), ...d.stays.map((s) => 'stay:' + s.id)];
+  const myVoteCount = optionKeys.filter((k) => d.votes[k]?.[meId]).length;
+  const red = light ? '#B91C1C' : '#F87171';
   const totalOptions = spots.length + d.stays.length;
-  const waitingOn = members.filter((m) => !Object.values(d.votes).some((row) => row[m.id]));
+  const waitingOn = members.filter((m) => !optionKeys.some((k) => d.votes[k]?.[m.id]));
 
   // Dates
   const dateLeader = [...DATE_WINDOWS].sort(
@@ -188,10 +191,8 @@ export function DecideView() {
     }
     applyTiers(tiers);
     setTripView('plan');
-    // Let the tier update land before the engine reads the spots.
-    window.setTimeout(() => {
-      if (!building) generate();
-    }, 60);
+    // The engine reads the spots when the build finishes, after the tiers land.
+    generate();
   };
 
   return (
@@ -502,7 +503,7 @@ export function DecideView() {
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, gap: 8 }}>
                 <Voters row={row} members={members} />
-                <span className="grot" style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', color: over ? '#F87171' : 'var(--ink)' }}>
+                <span className="grot" style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', color: over ? red : 'var(--ink)' }}>
                   ${s.perNight}
                   <span style={{ fontSize: 10, color: 'var(--soft)', fontWeight: 500 }}>/person/night</span>
                 </span>
@@ -515,6 +516,19 @@ export function DecideView() {
 
       {/* Activities */}
       <div style={{ ...eyebrow, margin: '18px 4px 8px' }}>What we do · ranked by the crew</div>
+      {spots.length === 0 && (
+        <div style={{ ...card, textAlign: 'center', borderStyle: 'dashed' }}>
+          <b className="grot" style={{ fontSize: 14 }}>
+            Nothing to vote on yet
+          </b>
+          <p style={{ fontSize: 12, color: 'var(--soft)', margin: '6px 0 10px' }}>
+            Drop a TikTok, Reel or blog link and the scanner finds the places.
+          </p>
+          <button type="button" className="press grot" onClick={() => setTripView('map')} style={{ ...press(0.95), ...ghostBtn }}>
+            Open the link scanner
+          </button>
+        </div>
+      )}
       {rankedSpots.map((s) => {
         const row = d.votes['spot:' + s.id];
         const score = scoreOf(row);
@@ -536,7 +550,7 @@ export function DecideView() {
               </div>
               <span
                 className="grot"
-                style={{ fontSize: 12, fontWeight: 700, color: score > 0 ? 'var(--honey)' : score < 0 ? '#F87171' : 'var(--soft)' }}
+                style={{ fontSize: 12, fontWeight: 700, color: score > 0 ? 'var(--honey)' : score < 0 ? red : 'var(--soft)' }}
               >
                 {score > 0 ? '+' + score : score}
               </span>

@@ -25,7 +25,7 @@ npm run smoke          # 80-check browser walkthrough (needs Playwright — see 
 npm run e2e:payments   # 21-check payments walkthrough on an iPhone viewport (pot, tiers, booking gate, iOS tap targets)
 npm run stress         # browser endurance: heap/node/listener tracking, floods, spam
 npm run a11y           # axe audit, all screens, both themes — must stay clean
-npm run e2e:v1         # 25-check walkthrough of the Trips edition (v1)
+npm run e2e:v1         # 26-check walkthrough of the Trips edition (v1)
 ```
 
 CI (`.github/workflows/ci.yml`) runs all of the above plus `npm audit`

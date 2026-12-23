@@ -135,29 +135,58 @@ function seedSpotVotes(spotIds: number[]): Record<string, Record<string, Vote>> 
 
 const DAY = 24 * 60 * 60 * 1000;
 
+// One decision state per trip, so switching or creating a trip never shows
+// another trip's stays, votes or deadline. `state` is the trip on screen.
+const byTrip = new Map<string, DecideState>();
 let state: DecideState | null = null;
+let currentKey = '';
 const listeners = new Set<() => void>();
 
 function emit() {
   listeners.forEach((l) => l());
 }
 
-export function initDecide(spotIds: number[]): void {
-  if (state) return;
-  state = {
-    votes: { ...seedSpotVotes(spotIds), ...SEED_VOTES },
-    dateVotes: { sep1: [2, 3], sep17: [3], oct8: [2] },
-    lockedDates: null,
-    stayLimit: 90,
-    stays: SEED_STAYS.map((s) => ({ ...s })),
-    deadline: Date.now() + 2 * DAY - 3 * 60 * 60 * 1000,
-    nudgedAt: null,
-  };
+/**
+ * Select (and seed on first sight) the decision state for a trip. The demo
+ * Tokyo trip opens mid-decision; any other trip starts clean.
+ */
+export function initDecide(tripKey: string, spotIds: number[], demo: boolean): void {
+  if (tripKey === currentKey && state) return;
+  if (state && currentKey) byTrip.set(currentKey, state);
+  currentKey = tripKey;
+  const existing = byTrip.get(tripKey);
+  // Other components (the trip header) read this store too; tell them.
+  queueMicrotask(emit);
+  if (existing) {
+    state = existing;
+    return;
+  }
+  state = demo
+    ? {
+        votes: { ...seedSpotVotes(spotIds), ...SEED_VOTES },
+        dateVotes: { sep1: [2, 3], sep17: [3], oct8: [2] },
+        lockedDates: null,
+        stayLimit: 90,
+        stays: SEED_STAYS.map((st) => ({ ...st })),
+        deadline: Date.now() + 2 * DAY - 3 * 60 * 60 * 1000,
+        nudgedAt: null,
+      }
+    : {
+        votes: {},
+        dateVotes: {},
+        lockedDates: null,
+        stayLimit: 90,
+        stays: [],
+        deadline: Date.now() + 3 * DAY,
+        nudgedAt: null,
+      };
+  byTrip.set(tripKey, state);
 }
 
 function set(next: Partial<DecideState>) {
   if (!state) return;
   state = { ...state, ...next };
+  byTrip.set(currentKey, state);
   emit();
 }
 
@@ -235,7 +264,14 @@ export function addStayFromLink(raw: string): StayOption | null {
       : host.includes('instagram')
         ? 'Instagram'
         : 'Link';
-  const slug = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() || '')
+  const last = url.pathname.split('/').filter(Boolean).pop() || '';
+  let decoded = last;
+  try {
+    decoded = decodeURIComponent(last);
+  } catch {
+    // A malformed %-escape: fall back to the raw path segment.
+  }
+  const slug = decoded
     .replace(/[-_+]+/g, ' ')
     .replace(/[^\p{L}\p{N} ]/gu, '')
     .trim()
@@ -269,9 +305,3 @@ export function scoreOf(row: Record<string, Vote> | undefined): number {
   return Object.values(row).reduce((a, v) => a + (v === 'must' ? 3 : v === 'like' ? 1 : -1), 0);
 }
 
-/** For tests and the "start over" button. */
-export function resetDecide(spotIds: number[]): void {
-  state = null;
-  initDecide(spotIds);
-  emit();
-}

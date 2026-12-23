@@ -196,6 +196,23 @@ await check('passed spots are not scheduled', async () => {
 });
 await shot('06-plan');
 
+console.log('\nnew trip');
+await check('a new trip starts with a clean vote board', async () => {
+  await page.getByRole('button', { name: 'Hive', exact: true }).click();
+  await page.waitForTimeout(250);
+  await page.getByLabel('New trip name').fill('Kyoto weekend');
+  await page.getByLabel('New trip city').fill('Kyoto');
+  await page.getByRole('button', { name: 'Create trip' }).click();
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Trip', exact: true }).click();
+  await page.waitForTimeout(300);
+  await has('Kyoto weekend');
+  await hasNot('Shibuya loft');
+  const votes = await page.getByText(/^\d+\/\d+$/).first().textContent();
+  if (!/^0\//.test(votes || '')) throw new Error('vote counter: ' + votes);
+});
+await shot('08-new-trip');
+
 console.log('\nedition switch');
 await check('You tab shows the edition switch', async () => {
   await page.getByRole('button', { name: 'You', exact: true }).click();
